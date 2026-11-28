@@ -15,6 +15,8 @@ import java.time.LocalDateTime;
 public class SopExecution {
     @TableId(type = IdType.AUTO)
     private Long id;
+    /** 关联的周期实例ID，由实例激活时生成；单次执行 / 派发的执行单为空 */
+    private Long instanceId;
 
     private Long orgId;
 

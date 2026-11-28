@@ -1,190 +1,174 @@
 import request from '@/api'
+import type { ApiResponse } from '@/types'
 
-// ============ 类型定义 ============
+// ============ 类型定义（与后端 GamificationController 的返回结构一致） ============
 
 /**
- * 徽章实体
- * 用户已解锁或可解锁的徽章
+ * 徽章
  */
 export interface Badge {
-  id: string
-  name: string                           // 徽章名称
-  icon: string                            // 徽章图标
-  rarity: 'bronze' | 'silver' | 'gold'    // 稀有度：铜、银、金
-  description: string                     // 徽章描述
-  condition: string                       // 解锁条件
-  rewardExp: number                        // 经验奖励
-  rewardScore: number                      // 积分奖励
-  unlockedAt?: string                      // 解锁时间
-  progress?: number                        // 当前进度
-  target?: number                          // 目标值
-}
-
-/**
- * 用户资料DTO
- * 包含用户个人中心所有信息
- */
-export interface ProfileDTO {
-  userId: number
-  username: string
-  avatar?: string
-  level: number              // 当前等级
-  exp: number                // 当前经验
-  expToNext: number          // 升级所需经验
-  rank: string               // 段位key
-  rankName: string           // 段位名称
-  totalScore: number         // 总积分
-  streakDays: number         // 连续签到天数
-  thisWeekCount: number      // 本周完成数
-  thisMonthCount: number     // 本月完成数
-  totalCount: number         // 总完成数
-  badgeCount: number         // 已获得徽章数
-  totalBadgeCount: number   // 徽章总数
-  equippedTitle?: string      // 已装备称号
-  equippedAvatarFrame?: string  // 已装备头像框
-  equippedBackground?: string   // 已装备背景
-  equippedEmotion?: string      // 已装备表情
-  titleExpireAt?: string        // 称号过期时间
-  recentActivities: Activity[]  // 最近活动
-}
-
-/**
- * 活动记录
- * 用户获得的积分/经验记录
- */
-export interface Activity {
   id: number
-  type: 'execution' | 'redeem' | 'badge' | 'level_up'  // 活动类型：执行/兑换/徽章/升级
-  description: string           // 活动描述
-  exp: number                   // 经验变化
-  score: number                 // 积分变化
-  createdAt: string             // 时间
+  badgeKey: string
+  name: string
+  icon: string
+  rarity: 'bronze' | 'silver' | 'gold'
+  description: string
+  unlocked: boolean
+  // 以下字段用户徽章接口不返回，保留为可选以兼容展示组件
+  condition?: string
+  rewardExp?: number
+  rewardScore?: number
+  progress?: number
+  target?: number
+}
+
+/**
+ * 积分流水
+ */
+export interface ScoreHistory {
+  id: number
+  type: string             // earn / redeem
+  description: string      // 变动原因
+  change: number           // 变动数量，正数增加、负数扣减
+  createdAt: string
+}
+
+/**
+ * 成长档案
+ */
+export interface GamificationProfile {
+  userId: number
+  level: number             // 当前等级
+  exp: number               // 当前等级内的经验
+  expToNext: number         // 升级所需经验
+  expProgress: number       // 升级进度百分比
+  rank: string              // 段位 key
+  rankName: string          // 段位名称
+  rankIcon: string
+  totalScore: number        // 累计积分
+  streakDays: number
+  lastActiveAt?: string
+  badges: Badge[]
+  totalBadges: number
+  unlockedBadges: number
+  recentHistory: ScoreHistory[]
+}
+
+/**
+ * 积分账户
+ */
+export interface ScoreAccount {
+  balance: number           // 可用积分
+  totalEarned: number
+  totalSpent: number
 }
 
 /**
  * 排行榜项
- * 单个用户在排行榜中的信息
  */
 export interface LeaderboardItem {
-  rank: number             // 排名
-  userId: number           // 用户ID
-  username: string        // 用户名
-  avatar?: string          // 头像
-  count: number            // 完成数量
-  streakDays: number       // 连续天数
-  isMe?: boolean           // 是否当前用户
-}
-
-/**
- * 排行榜概览
- * 包含排行榜类型、时间范围及排名列表
- */
-export interface LeaderboardOverview {
-  type: string                 // 排行榜类型：weekly/monthly
-  label: string                // 显示标签
-  startDate: string            // 开始日期
-  endDate: string              // 结束日期
-  totalParticipants: number    // 总参与人数
-  myRank?: number              // 我的排名
-  myCount?: number             // 我的完成数
-  items: LeaderboardItem[]     // 排行榜列表
+  rank: number
+  userId: number
+  username: string
+  score: number             // 总积分
+  level: number
+  rankTitle: string         // 段位名称
+  isMe?: boolean
 }
 
 /**
  * 商城商品
- * 用户可在商城购买的商品
  */
 export interface StoreProduct {
   id: number
-  name: string                                   // 商品名称
-  icon: string                                    // 商品图标
-  category: 'title' | 'avatar_frame' | 'background' | 'emotion'  // 类别
-  price: number                                   // 价格
-  stock: number                                   // 库存
-  durationDays?: number                           // 有效期天数
-  isPermanent?: boolean                           // 是否永久
-  owned: boolean                                  // 是否已拥有
-  equipped: boolean                              // 是否已装备
-  expireAt?: string                               // 过期时间
+  name: string
+  icon: string
+  description: string
+  price: number
+  stock: number | null   // 为空表示不限量
+  active: boolean
 }
 
-/**
- * 积分历史
- * 用户积分变动记录
- */
-export interface ScoreHistory {
-  id: number
-  type: 'execution' | 'redeem' | 'badge' | 'streak' | 'level_up'  // 变动类型
-  description: string        // 描述
-  change: number             // 变化量
-  balance: number            // 余额
-  createdAt: string           // 时间
+export interface StorePage {
+  records: StoreProduct[]
+  total: number
 }
 
 /**
  * 兑换结果
- * 用户兑换商品后的结果
  */
 export interface RedeemResult {
-  success: boolean            // 是否成功
-  productName: string         // 商品名称
-  newBalance: number          // 新余额
-  expireAt?: string           // 过期时间
+  success: boolean
+  message: string
+  productName?: string
+  remainingScore?: number
+}
+
+// ============ 工具 ============
+
+/** 后端流水字段：amount / reason，映射为前端的 change / description */
+function mapHistory(raw: any): ScoreHistory {
+  return {
+    id: raw.id,
+    type: raw.type,
+    description: raw.reason ?? '',
+    change: Number(raw.amount ?? 0),
+    createdAt: raw.createdAt,
+  }
 }
 
 // ============ API 接口 ============
 export const gamificationApi = {
-  // 获取个人中心资料
-  getProfile: () => request.get<any, ProfileDTO>('/gamification/profile'),
+  // 获取成长档案，orgId 为空取个人档案，否则取该组织下的档案
+  getProfile: (orgId?: number | null) =>
+    request.get<any, ApiResponse<GamificationProfile>>('/gamification/profile', { params: { orgId } })
+      .then((res): GamificationProfile | null => {
+        if (res.code !== 200 || !res.data) return null
+        return { ...res.data, recentHistory: (res.data.recentHistory ?? []).map(mapHistory) }
+      }),
 
-  // 获取我的徽章列表
-  getBadges: () => request.get<any, Badge[]>('/gamification/badges'),
-  // 获取单个徽章详情
-  getBadge: (badgeId: string) => request.get<any, Badge>(`/gamification/badges/${badgeId}`),
+  // 获取徽章列表
+  getBadges: () =>
+    request.get<any, ApiResponse<Badge[]>>('/gamification/badges')
+      .then((res) => (res.code === 200 && Array.isArray(res.data) ? res.data : [])),
 
-  // 获取排行榜
-  getLeaderboard: (period = 'weekly') => request.get<any, LeaderboardOverview>(`/gamification/leaderboard?period=${period}`).then((res: any) => {
-      // res 是 { code, data: [...] } 格式，data 才是数组
-      const arr = Array.isArray(res) ? res : (res?.data ?? (Array.isArray(res) ? res : []))
-      return {
-        type: period,
-        label: period === 'weekly' ? '周榜' : period === 'monthly' ? '月榜' : '总榜',
-        startDate: '',
-        endDate: '',
-        totalParticipants: arr.length,
-        items: arr.map((item: any) => ({
-          ...item,
-          rankTitle: item.rankTitle || 'bronze',
-        })),
-      }
-    }),
-  // 获取排行榜概览
-  getLeaderboardOverview: () => request.get<any, LeaderboardOverview>('/gamification/leaderboard/overview'),
+  // 获取积分排行榜：orgId 为空是个人空间总榜，否则为该组织榜单
+  // 周榜 / 月榜统计周期内新获得的积分，总榜为累计积分
+  getLeaderboard: (period: 'week' | 'month' | 'all', orgId?: number | null) =>
+    request.get<any, ApiResponse<LeaderboardItem[]>>('/gamification/leaderboard', { params: { period, orgId } })
+      .then((res) => (res.code === 200 && Array.isArray(res.data) ? res.data : [])),
 
-  // 获取当前积分
-  getScore: () => request.get<any, { total: number }>('/gamification/score'),
-  // 获取积分历史记录
-  getScoreHistory: (page = 1, size = 20) =>
-    request.get<any, { items: ScoreHistory[]; total: number; page: number; size: number }>(
-      `/gamification/score/history?page=${page}&size=${size}`
-    ),
-  // 兑换商品
-  redeem: (productId: number) => request.post<any, any>('/gamification/score/redeem', { productId }).then((res: any) => {
-    const data = res.data || res;
-    return {
-      success: true,
-      productName: data.productName,
-      newBalance: data.remainingScore,
-      productId: data.productId
-    } as RedeemResult
-  }),
+  // 获取积分账户（可用积分用于兑换）
+  getScore: (orgId?: number | null) =>
+    request.get<any, ApiResponse<ScoreAccount>>('/gamification/score', { params: { orgId } }),
+
+  // 获取积分流水，后端返回数组、不返回总数
+  getScoreHistory: (orgId?: number | null, page = 1, size = 20) =>
+    request.get<any, ApiResponse<unknown[]>>('/gamification/score/history', { params: { orgId, page, size } })
+      .then((res) => (res.code === 200 && Array.isArray(res.data) ? res.data : []).map(mapHistory)),
+
+  // 兑换商品。后端业务失败（积分不足等）时 HTTP 仍为 200，这里统一转成 success 标记
+  redeem: (productId: number, orgId?: number | null) =>
+    request.post<any, ApiResponse<{ productId: number; productName: string; remainingScore: number }>>(
+      '/gamification/score/redeem', { productId }, { params: { orgId } })
+      .then((res): RedeemResult => {
+        if (res.code !== 200 || !res.data) {
+          return { success: false, message: res.message || '兑换失败' }
+        }
+        return {
+          success: true,
+          message: `兑换成功：${res.data.productName}`,
+          productName: res.data.productName,
+          remainingScore: Number(res.data.remainingScore ?? 0),
+        }
+      }),
 
   // 获取商城商品列表
   getStore: (page = 1, size = 20) =>
-    request.get<any, any>(`/gamification/store?page=${page}&size=${size}`),
+    request.get<any, ApiResponse<StorePage>>('/gamification/store', { params: { page, size } })
+      .then((res) => (res.code === 200 && res.data?.records ? res.data : { records: [], total: 0 })),
 
   // 获取成长进度
-  getProgress: () => request.get<any, any>('/gamification/progress'),
-  // 获取等级排行榜
-  getLevelRanking: () => request.get<any, any>('/gamification/level-ranking'),
+  getProgress: (orgId?: number | null) =>
+    request.get<any, ApiResponse<GamificationProfile>>('/gamification/progress', { params: { orgId } }),
 }

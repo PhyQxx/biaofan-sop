@@ -114,6 +114,9 @@ public class MarketplaceController {
             data.put("use_count", tpl.getUseCount());
             data.put("status", tpl.getStatus());
             data.put("is_favorited", userIdStr != null && marketplaceService.isFavorited(templateId, userIdStr));
+            // 步骤预览与是否已评价（详情页使用）
+            data.put("steps", marketplaceService.getTemplateSteps(templateId));
+            data.put("has_reviewed", userIdStr != null && marketplaceService.hasReviewed(templateId, userIdStr));
             data.put("created_at", tpl.getCreatedAt());
             return Result.ok(data);
         } catch (RuntimeException e) {

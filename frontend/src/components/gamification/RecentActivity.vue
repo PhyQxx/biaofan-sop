@@ -1,6 +1,6 @@
 <template>
   <div class="recent-activity">
-    <div class="activity-title">📅 近期动态</div>
+    <div class="activity-title">📅 近期积分动态</div>
     <div class="activity-list">
       <div class="activity-item" v-for="item in activities" :key="item.id">
         <div class="activity-icon">{{ activityIcon(item.type) }}</div>
@@ -8,9 +8,8 @@
           <div class="activity-desc">{{ item.description }}</div>
           <div class="activity-time">{{ formatTime(item.createdAt) }}</div>
         </div>
-        <div class="activity-rewards" v-if="item.exp || item.score">
-          <span class="reward-exp" v-if="item.exp">+{{ item.exp }} EXP</span>
-          <span class="reward-score" v-if="item.score">+{{ item.score }} 积分</span>
+        <div class="activity-rewards" v-if="item.change">
+          <span class="reward-score">{{ item.change > 0 ? '+' : '' }}{{ item.change }} 积分</span>
         </div>
       </div>
       <div class="empty-activity" v-if="!activities.length">
@@ -28,12 +27,12 @@
  * 近期活动记录组件
  * - 展示最近的积分变动、徽章获得等
  */
-import type { Activity } from '@/api/gamification'
+import type { ScoreHistory } from '@/api/gamification'
 
-defineProps<{ activities: Activity[] }>()
+defineProps<{ activities: ScoreHistory[] }>()
 
 function activityIcon(type: string) {
-  return { execution: '📋', redeem: '🎁', badge: '🏅', level_up: '⬆️' }[type] || '📌'
+  return { earn: '📋', redeem: '🎁' }[type] || '📌'
 }
 
 function formatTime(dateStr: string) {

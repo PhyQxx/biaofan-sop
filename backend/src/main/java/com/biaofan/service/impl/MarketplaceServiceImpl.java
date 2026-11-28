@@ -17,21 +17,26 @@ import com.biaofan.entity.MarketplaceFavorite;
 import com.biaofan.entity.MarketplaceReview;
 import com.biaofan.entity.MarketplaceTemplate;
 import com.biaofan.entity.Sop;
+import com.biaofan.exception.NotFoundException;
 import com.biaofan.mapper.MarketplaceFavoriteMapper;
 import com.biaofan.mapper.MarketplaceReviewMapper;
 import com.biaofan.mapper.MarketplaceTemplateMapper;
 import com.biaofan.mapper.SopMapper;
 import com.biaofan.service.MarketplaceService;
 import com.biaofan.util.IdUtil;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -51,6 +56,7 @@ public class MarketplaceServiceImpl implements MarketplaceService {
     private final MarketplaceReviewMapper reviewMapper;
     private final MarketplaceFavoriteMapper favoriteMapper;
     private final SopMapper sopMapper;
+    private final ObjectMapper objectMapper;
 
     /**
      * 获取模板市场列表
@@ -66,6 +72,8 @@ public class MarketplaceServiceImpl implements MarketplaceService {
     public IPage<MarketplaceTemplate> getTemplateList(String category, String keyword, String sort, int page, int pageSize) {
         Page<MarketplaceTemplate> p = new Page<>(page, pageSize);
         LambdaQueryWrapper<MarketplaceTemplate> q = new LambdaQueryWrapper<MarketplaceTemplate>()
+                // 列表不返回内容快照，避免响应过大
+                .select(MarketplaceTemplate.class, info -> !"content".equals(info.getColumn()))
                 .eq(MarketplaceTemplate::getStatus, "approved");
         if (category != null && !category.isEmpty()) {
             q.eq(MarketplaceTemplate::getCategory, category);
@@ -95,7 +103,11 @@ public class MarketplaceServiceImpl implements MarketplaceService {
         MarketplaceTemplate t = templateMapper.selectOne(
                 new LambdaQueryWrapper<MarketplaceTemplate>()
                         .eq(MarketplaceTemplate::getTemplateId, templateId));
-        if (t == null) throw new RuntimeException("模板不存在");
+        if (t == null) throw new NotFoundException("模板不存在");
+        // 未上架（待审核 / 已驳回 / 已下架）的模板仅作者本人可见
+        if (!"approved".equals(t.getStatus()) && (userId == null || !userId.equals(t.getAuthorId()))) {
+            throw new NotFoundException("模板不存在或未上架");
+        }
         return t;
     }
 
@@ -119,11 +131,12 @@ public class MarketplaceServiceImpl implements MarketplaceService {
         // Copy SOP as draft
         Sop source = sopMapper.selectById(tpl.getSopId());
         if (source == null) throw new RuntimeException("关联的SOP不存在");
+        // 优先使用审核通过时固化的内容快照：原 SOP 之后的修改不影响已上架的模板
 
         Sop copy = new Sop();
         copy.setTitle(sopName != null && !sopName.isEmpty() ? sopName : tpl.getTitle());
         copy.setDescription(source.getDescription());
-        copy.setContent(source.getContent());
+        copy.setContent(templateContent(tpl, source));
         copy.setCategory(source.getCategory());
         copy.setTags(source.getTags());
         copy.setVersion(1);
@@ -207,20 +220,66 @@ public class MarketplaceServiceImpl implements MarketplaceService {
             return empty;
         }
 
+        // 本页已按收藏时间分页，模板查询不再分页，否则第 2 页起会为空
         var templateIds = favs.getRecords().stream()
                 .map(MarketplaceFavorite::getTemplateId)
                 .collect(Collectors.toList());
+        Map<String, Integer> favoriteOrder = new HashMap<>();
+        for (int i = 0; i < templateIds.size(); i++) {
+            favoriteOrder.put(templateIds.get(i), i);
+        }
+
+        List<MarketplaceTemplate> list = templateMapper.selectList(
+                new LambdaQueryWrapper<MarketplaceTemplate>()
+                        .in(MarketplaceTemplate::getTemplateId, templateIds)
+                        .eq(MarketplaceTemplate::getStatus, "approved"));
+        list.sort(Comparator.comparingInt(t -> favoriteOrder.getOrDefault(t.getTemplateId(), Integer.MAX_VALUE)));
 
         Page<MarketplaceTemplate> result = new Page<>(page, pageSize);
         result.setTotal(favs.getTotal());
-        var list = templateMapper.selectList(
-                new LambdaQueryWrapper<MarketplaceTemplate>()
-                        .in(MarketplaceTemplate::getTemplateId, templateIds)
-                        .eq(MarketplaceTemplate::getStatus, "approved")
-                        .orderByDesc(MarketplaceTemplate::getTemplateId)
-                        .last("LIMIT " + pageSize + " OFFSET " + ((page - 1) * pageSize)));
         result.setRecords(list);
         return result;
+    }
+
+    @Override
+    public boolean hasReviewed(String templateId, String userId) {
+        Long count = reviewMapper.selectCount(
+                new LambdaQueryWrapper<MarketplaceReview>()
+                        .eq(MarketplaceReview::getTemplateId, templateId)
+                        .eq(MarketplaceReview::getUserId, userId));
+        return count != null && count > 0;
+    }
+
+    @Override
+    public List<Map<String, Object>> getTemplateSteps(String templateId) {
+        MarketplaceTemplate tpl = templateMapper.selectOne(
+                new LambdaQueryWrapper<MarketplaceTemplate>()
+                        .eq(MarketplaceTemplate::getTemplateId, templateId));
+        if (tpl == null) return List.of();
+        // 步骤预览取内容快照；没有快照时回退为原 SOP 的当前内容
+        String content = tpl.getContent();
+        if (content == null || content.isBlank()) {
+            if (tpl.getSopId() == null) return List.of();
+            Sop source = sopMapper.selectById(tpl.getSopId());
+            if (source == null || source.getContent() == null || source.getContent().isBlank()) return List.of();
+            content = source.getContent();
+        }
+        try {
+            var root = objectMapper.readTree(content);
+            if (!root.isArray()) return List.of();
+            List<Map<String, Object>> steps = new ArrayList<>();
+            for (int i = 0; i < root.size(); i++) {
+                var node = root.get(i);
+                steps.add(Map.of(
+                        "stepOrder", i + 1,
+                        "title", node.path("title").asText(""),
+                        "description", node.path("description").asText("")));
+            }
+            return steps;
+        } catch (Exception e) {
+            log.warn("模板 {} 的 SOP 内容解析失败", templateId);
+            return List.of();
+        }
     }
 
     /**
@@ -239,8 +298,10 @@ public class MarketplaceServiceImpl implements MarketplaceService {
     public void submitTemplate(String userId, String userName, String sopId, String title,
                                String description, String category, String subCategory, String coverUrl) {
         Sop sop = sopMapper.selectById(sopId);
-        if (sop == null) throw new RuntimeException("SOP不存在");
+        if (sop == null) throw new NotFoundException("SOP不存在");
         if (!sop.getUserId().toString().equals(userId)) throw new RuntimeException("只能提交自己的SOP");
+        // 组织内部的 SOP 不能提交到公共市场，避免组织知识外流
+        if (sop.getOrgId() != null) throw new RuntimeException("组织 SOP 不能提交到公共市场");
 
         MarketplaceTemplate tpl = new MarketplaceTemplate();
         tpl.setTemplateId(IdUtil.generateTemplateId());
@@ -252,7 +313,7 @@ public class MarketplaceServiceImpl implements MarketplaceService {
         tpl.setCoverUrl(coverUrl);
         tpl.setAuthorId(userId);
         tpl.setAuthorName(userName);
-        tpl.setStepCount(0);
+        tpl.setStepCount(countSteps(sop.getContent()));
         tpl.setAvgRating(BigDecimal.ZERO);
         tpl.setRatingCount(0);
         tpl.setUseCount(0);
@@ -260,6 +321,19 @@ public class MarketplaceServiceImpl implements MarketplaceService {
         tpl.setCreatedAt(LocalDateTime.now());
         tpl.setUpdatedAt(LocalDateTime.now());
         templateMapper.insert(tpl);
+    }
+
+    /**
+     * 统计 SOP 内容中的步骤数量，内容不是步骤数组时返回 0
+     */
+    private int countSteps(String content) {
+        if (content == null || content.isBlank()) return 0;
+        try {
+            var node = objectMapper.readTree(content);
+            return node != null && node.isArray() ? node.size() : 0;
+        } catch (Exception e) {
+            return 0;
+        }
     }
 
     /**
@@ -355,11 +429,24 @@ public class MarketplaceServiceImpl implements MarketplaceService {
         MarketplaceTemplate tpl = templateMapper.selectOne(
                 new LambdaQueryWrapper<MarketplaceTemplate>()
                         .eq(MarketplaceTemplate::getTemplateId, templateId));
-        if (tpl == null) throw new RuntimeException("模板不存在");
+        if (tpl == null) throw new NotFoundException("模板不存在");
+
+        // 上架时固化 SOP 的内容与版本
+        Sop source = null;
+        if ("approved".equals(status)) {
+            source = sopMapper.selectById(tpl.getSopId());
+            if (source == null) throw new NotFoundException("关联的 SOP 已不存在，无法上架");
+        }
 
         // Prevent self-approval
         if (tpl.getAuthorId() != null && tpl.getAuthorId().equals(Long.valueOf(auditorId))) {
             throw new RuntimeException("不能审核自己的模板");
+        }
+        if (!"approved".equals(status) && !"rejected".equals(status)) {
+            throw new RuntimeException("审核状态无效");
+        }
+        if ("rejected".equals(status) && (rejectReason == null || rejectReason.isBlank())) {
+            throw new RuntimeException("驳回时需填写原因");
         }
 
         templateMapper.update(null,
@@ -369,6 +456,19 @@ public class MarketplaceServiceImpl implements MarketplaceService {
                         .set(MarketplaceTemplate::getRejectReason, rejectReason)
                         .set(MarketplaceTemplate::getAuditedBy, auditorId)
                         .set(MarketplaceTemplate::getAuditedAt, LocalDateTime.now()));
+        if (source != null) {
+            templateMapper.update(null,
+                    new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<MarketplaceTemplate>()
+                            .eq(MarketplaceTemplate::getTemplateId, templateId)
+                            .set(MarketplaceTemplate::getContent, source.getContent())
+                            .set(MarketplaceTemplate::getSopVersion, source.getVersion())
+                            .set(MarketplaceTemplate::getStepCount, countSteps(source.getContent())));
+        }
+    }
+
+    /** 模板的内容：有快照用快照，没有（快照功能上线前上架的模板）用原 SOP 的当前内容 */
+    private String templateContent(MarketplaceTemplate tpl, Sop source) {
+        return tpl.getContent() != null && !tpl.getContent().isBlank() ? tpl.getContent() : source.getContent();
     }
 
     /**

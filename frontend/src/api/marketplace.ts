@@ -106,8 +106,47 @@ export const getTemplates = (params: {
  * 获取模板详情（含步骤、收藏状态）
  * @param templateId 模板ID
  */
+/** 模板详情：模板信息 + 步骤预览 + 当前用户的收藏 / 评价状态 */
+export interface TemplateDetail extends Template {
+  steps: TemplateStep[]
+  isFavorited: boolean
+  hasReviewed: boolean
+}
+
+/**
+ * 详情接口后端按下划线命名返回字段，这里统一转成列表接口使用的驼峰结构
+ */
+const mapTemplateDetail = (d: any): TemplateDetail => ({
+  id: d.id,
+  templateId: d.template_id,
+  sopId: d.sop_id,
+  title: d.title,
+  description: d.description,
+  category: d.category,
+  subCategory: d.sub_category,
+  coverUrl: d.cover_url,
+  authorId: d.author_id,
+  authorName: d.author_name,
+  stepCount: d.step_count,
+  estimatedDuration: d.estimated_duration,
+  avgRating: d.avg_rating,
+  ratingCount: d.rating_count,
+  useCount: d.use_count,
+  status: d.status,
+  createdAt: d.created_at,
+  steps: Array.isArray(d.steps) ? d.steps : [],
+  isFavorited: !!d.is_favorited,
+  hasReviewed: !!d.has_reviewed,
+})
+
 export const getTemplateDetail = (templateId: string) =>
-  request.get<unknown, ApiResponse<{ template?: Template; steps?: TemplateStep[]; isFavorited?: boolean; hasReviewed?: boolean } & Template>>((`/marketplace/templates/${templateId}`))
+  request.get<any, ApiResponse<any>>(`/marketplace/templates/${templateId}`)
+    .then((res): ApiResponse<TemplateDetail | null> => ({
+      code: res.code,
+      message: res.message,
+      success: res.success,
+      data: res.code === 200 && res.data ? mapTemplateDetail(res.data) : null,
+    }))
 
 /**
  * 使用模板（复制为用户 SOP）

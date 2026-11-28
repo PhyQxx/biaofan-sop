@@ -18,6 +18,8 @@ public class ScheduleTask {
     private Long id;
     private Long sopId;
     private Long userId;
+    /** 被指派人用户ID数组（JSON），为空时只提醒创建人 */
+    private String assigneeIds;
     private String cronExpression;   // cron表达式
     private LocalDateTime nextFireTime; // 下次触发时间
     private Integer enabled;         // 0=禁用 1=启用

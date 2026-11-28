@@ -5,6 +5,7 @@ package com.biaofan.controller;
  * SOP 统计 Controller
  * - GET /api/sop/statistics: 获取执行统计概览（限制最多 10000 条，避免无界加载）
  * - GET /api/sop/statistics/export: 导出执行记录（Excel，分页批量加载，最多 50000 条）
+ * 统计范围：orgId 为空时为当前用户可见的执行记录，否则为指定组织（需为成员）
  */
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -13,6 +14,8 @@ import com.biaofan.entity.Sop;
 import com.biaofan.entity.SopExecution;
 import com.biaofan.mapper.SopExecutionMapper;
 import com.biaofan.mapper.SopMapper;
+import com.biaofan.service.ExecutionScopeService;
+import com.biaofan.service.SopAccessService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -41,6 +44,8 @@ public class SopStatisticsController {
     private final SopMapper sopMapper;
     private final SopExecutionMapper executionMapper;
     private final com.biaofan.mapper.ExecutionStepRecordMapper stepRecordMapper;
+    private final SopAccessService sopAccessService;
+    private final ExecutionScopeService executionScopeService;
 
     /**
      * 获取 SOP 执行瓶颈分析
@@ -50,6 +55,8 @@ public class SopStatisticsController {
     public Result<List<Map<String, Object>>> bottlenecks(
             @AuthenticationPrincipal Long userId,
             @PathVariable Long sopId) {
+        // 仅 SOP 可见者可查看瓶颈分析
+        sopAccessService.getVisibleSop(sopId, userId);
         
         // 1. 获取该 SOP 的所有执行记录（仅限已完成）
         List<SopExecution> execs = executionMapper.selectList(new LambdaQueryWrapper<SopExecution>()
@@ -100,15 +107,20 @@ public class SopStatisticsController {
         analysis.sort(Comparator.comparingInt(a -> (Integer) a.get("stepIndex")));
         return Result.ok(analysis);
     }
+    /**
+     * 获取执行统计概览
+     * orgId 为空统计当前用户可见范围，否则统计指定组织（需为组织成员）
+     */
     @GetMapping
     public Result<Map<String, Object>> statistics(
             @AuthenticationPrincipal Long userId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Long orgId) {
 
-        LambdaQueryWrapper<SopExecution> q = new LambdaQueryWrapper<>();
-        if (from != null) q.ge(SopExecution::getCreatedAt, from.atStartOfDay());
-        if (to != null) q.le(SopExecution::getCreatedAt, to.atTime(23, 59, 59));
+        LambdaQueryWrapper<SopExecution> q = executionScopeService.resolve(userId, orgId).query();
+        applyTimeRange(q, from, to);
+        q.orderByDesc(SopExecution::getCreatedAt);
         q.last("LIMIT 10000");
 
         List<SopExecution> allExecs = executionMapper.selectList(q);
@@ -173,6 +185,7 @@ public class SopStatisticsController {
             @AuthenticationPrincipal Long userId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Long orgId,
             HttpServletResponse response) throws IOException {
 
         SXSSFWorkbook workbook = new SXSSFWorkbook(1000);
@@ -193,11 +206,12 @@ public class SopStatisticsController {
         int totalWritten = 1; // row 0 is header
         Map<Long, Sop> sopCache = new HashMap<>();
 
+        // orgId 为空导出当前用户可见范围，否则导出指定组织（需为成员）
+        LambdaQueryWrapper<SopExecution> q = executionScopeService.resolve(userId, orgId).query();
+        applyTimeRange(q, from, to);
+        q.orderByDesc(SopExecution::getCreatedAt);
+
         while (totalWritten <= maxRecords) {
-            LambdaQueryWrapper<SopExecution> q = new LambdaQueryWrapper<>();
-            if (from != null) q.ge(SopExecution::getCreatedAt, from.atStartOfDay());
-            if (to != null) q.le(SopExecution::getCreatedAt, to.atTime(23, 59, 59));
-            q.orderByDesc(SopExecution::getCreatedAt);
             Page<SopExecution> p = new Page<>(pageNum, batchSize);
             Page<SopExecution> resultPage = executionMapper.selectPage(p, q);
             List<SopExecution> execs = resultPage.getRecords();
@@ -240,5 +254,13 @@ public class SopStatisticsController {
         workbook.write(out);
         workbook.dispose();
         workbook.close();
+    }
+
+    /**
+     * 按创建时间限定统计区间
+     */
+    private void applyTimeRange(LambdaQueryWrapper<SopExecution> q, LocalDate from, LocalDate to) {
+        if (from != null) q.ge(SopExecution::getCreatedAt, from.atStartOfDay());
+        if (to != null) q.le(SopExecution::getCreatedAt, to.atTime(23, 59, 59));
     }
 }

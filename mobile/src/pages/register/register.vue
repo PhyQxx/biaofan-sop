@@ -7,6 +7,17 @@
     
     <view class="form-section">
       <view class="form-item">
+        <view class="label">昵称</view>
+        <input
+          class="input"
+          type="text"
+          v-model="nickname"
+          placeholder="请输入昵称"
+          maxlength="32"
+        />
+      </view>
+      
+      <view class="form-item">
         <view class="label">手机号</view>
         <input 
           class="input" 
@@ -77,6 +88,7 @@ import api from '../../api'
 export default {
   data() {
     return {
+      nickname: '',
       phone: '',
       code: '',
       password: '',
@@ -123,6 +135,10 @@ export default {
     },
     
     async handleRegister() {
+      if (!this.nickname || !this.nickname.trim()) {
+        uni.showToast({ title: '请输入昵称', icon: 'none' })
+        return
+      }
       if (!this.phone || !this.validatePhone(this.phone)) {
         uni.showToast({ title: '请输入正确的手机号', icon: 'none' })
         return
@@ -142,7 +158,9 @@ export default {
       
       this.loading = true
       try {
+        // 昵称为后端必填字段
         await api.auth.register({
+          username: this.nickname.trim(),
           phone: this.phone,
           code: this.code,
           password: this.password

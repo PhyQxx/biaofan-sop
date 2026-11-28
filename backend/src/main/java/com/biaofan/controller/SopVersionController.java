@@ -1,9 +1,9 @@
 package com.biaofan.controller;
 
 import com.biaofan.dto.Result;
-import com.biaofan.entity.Sop;
+import com.biaofan.dto.SopDiff;
 import com.biaofan.entity.SopVersion;
-import com.biaofan.mapper.SopMapper;
+import com.biaofan.service.SopAccessService;
 import com.biaofan.service.SopVersionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -15,6 +15,7 @@ import java.util.List;
  * SOP版本控制器
  * <p>提供SOP版本历史查询、查看指定版本、回滚到指定版本等功能。
  * 每次SOP发布（publish）时会生成新的版本记录。</p>
+ * 版本历史对 SOP 可见者开放；回滚需要编辑权限（创建者或组织管理员）。
  *
  * @RestController
  * @RequestMapping("/api/sop")
@@ -26,24 +27,21 @@ import java.util.List;
 public class SopVersionController {
 
     private final SopVersionService versionService;
-    private final SopMapper sopMapper;
+    private final SopAccessService sopAccessService;
 
     /**
      * 获取SOP的版本历史列表
      * <p>返回指定SOP所有历史版本的列表，按版本号降序排列。</p>
      *
      * @param id     SOP ID
-     * @param userId 当前登录用户ID（校验是否为SOP所有者）
+     * @param userId 当前登录用户ID（校验是否可查看该 SOP）
      * @return 版本列表
      */
-    // H-11: versions() 增加所有者校验
     @GetMapping("/{id}/versions")
     public Result<List<SopVersion>> versions(
             @PathVariable Long id,
             @AuthenticationPrincipal Long userId) {
-        Sop sop = sopMapper.selectById(id);
-        if (sop == null) return Result.fail(404, "SOP不存在");
-        if (!sop.getUserId().equals(userId)) return Result.fail(403, "无权访问");
+        sopAccessService.getVisibleSop(id, userId);
         return Result.ok(versionService.getVersions(id));
     }
 
@@ -52,7 +50,7 @@ public class SopVersionController {
      *
      * @param id      SOP ID
      * @param version 版本号
-     * @param userId  当前登录用户ID（校验是否为SOP所有者）
+     * @param userId  当前登录用户ID（校验是否可查看该 SOP）
      * @return 版本详情
      */
     @GetMapping("/{id}/versions/{version}")
@@ -61,13 +59,10 @@ public class SopVersionController {
             @PathVariable Integer version,
             @AuthenticationPrincipal Long userId) {
         try {
-            // H-11: 增加所有者校验
-            Sop sop = sopMapper.selectById(id);
-            if (sop == null) return Result.fail(404, "SOP不存在");
-            if (!sop.getUserId().equals(userId)) return Result.fail(403, "无权访问");
+            sopAccessService.getVisibleSop(id, userId);
             return Result.ok(versionService.getVersion(id, version));
         } catch (RuntimeException e) {
-            return Result.fail(404, e.getMessage());
+            return Result.fail(e, 404);
         }
     }
 
@@ -75,14 +70,12 @@ public class SopVersionController {
      * 对比两个版本的差异
      */
     @GetMapping("/{id}/diff")
-    public Result<com.biaofan.dto.SopDiff> diff(
+    public Result<SopDiff> diff(
             @PathVariable Long id,
             @RequestParam Integer v1,
             @RequestParam Integer v2,
             @AuthenticationPrincipal Long userId) {
-        Sop sop = sopMapper.selectById(id);
-        if (sop == null) return Result.fail(404, "SOP不存在");
-        if (!sop.getUserId().equals(userId)) return Result.fail(403, "无权访问");
+        sopAccessService.getVisibleSop(id, userId);
         return Result.ok(versionService.getDiff(id, v1, v2));
     }
 
@@ -92,7 +85,7 @@ public class SopVersionController {
      *
      * @param id      SOP ID
      * @param version 目标版本号
-     * @param userId  当前登录用户ID（校验是否为SOP所有者）
+     * @param userId  当前登录用户ID（需有编辑权限）
      * @return 操作结果
      */
     @PostMapping("/{id}/rollback/{version}")
@@ -104,7 +97,7 @@ public class SopVersionController {
             versionService.rollback(id, userId, version);
             return Result.ok();
         } catch (RuntimeException e) {
-            return Result.fail(400, e.getMessage());
+            return Result.fail(e, 400);
         }
     }
 }

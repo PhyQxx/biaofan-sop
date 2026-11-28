@@ -1,5 +1,7 @@
 package com.biaofan.dto;
 
+import com.biaofan.exception.ForbiddenException;
+import com.biaofan.exception.NotFoundException;
 import lombok.Data;
 
 /**
@@ -79,6 +81,25 @@ public class Result<T> {
         r.timestamp = System.currentTimeMillis();
         r.success = false;
         return r;
+    }
+
+    /**
+     * 失败响应（按异常类型映射错误码）
+     * 无权访问 → 403，资源不存在 → 404，其余使用 fallbackCode
+     *
+     * @param e            业务异常
+     * @param fallbackCode 默认错误码
+     * @param <T>          数据类型
+     * @return Result实例
+     */
+    public static <T> Result<T> fail(RuntimeException e, int fallbackCode) {
+        if (e instanceof ForbiddenException) {
+            return fail(403, e.getMessage());
+        }
+        if (e instanceof NotFoundException) {
+            return fail(404, e.getMessage());
+        }
+        return fail(fallbackCode, e.getMessage());
     }
 
     /**

@@ -50,4 +50,19 @@ public class DashboardStatsDTO {
         private double completionRate;
         private int rank;
     }
+
+    /**
+     * 团队看板的成员执行概况（4.1）
+     */
+    @Data
+    public static class TeamMemberStat {
+        private Long userId;
+        private String username;
+        private String role;
+        private int totalCount;
+        private int completedCount;
+        private int inProgressCount;
+        private int overdueCount;
+        private double completionRate;
+    }
 }

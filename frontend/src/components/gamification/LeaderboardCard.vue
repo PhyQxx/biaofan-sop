@@ -4,9 +4,9 @@
     <div class="lb-avatar">{{ item.username.charAt(0) }}</div>
     <div class="lb-info">
       <div class="lb-name">{{ item.username }}</div>
-      <div class="lb-sub">{{ item.count }} 个 SOP · 连续{{ item.streakDays }}天</div>
+      <div class="lb-sub">Lv.{{ item.level }} · {{ item.rankTitle }}</div>
     </div>
-    <div class="lb-count">{{ item.count }}</div>
+    <div class="lb-count">{{ item.score }} 积分</div>
   </div>
 </template>
 

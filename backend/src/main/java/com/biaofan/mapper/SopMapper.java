@@ -1,10 +1,13 @@
 package com.biaofan.mapper;
 
+import java.util.List;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.biaofan.entity.Sop;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 /**
  * SOP标准操作规程Mapper接口
@@ -14,12 +17,25 @@ import org.apache.ibatis.annotations.Mapper;
  */
 @Mapper
 public interface SopMapper extends BaseMapper<Sop> {
+
     /**
-     * 根据用户ID分页查询SOP列表
-     * 
-     * @param page 分页对象
-     * @param userId 用户ID
-     * @return 分页后的SOP列表
+     * 回收站：查询用户创建的、已软删除的 SOP（4.8）
+     * 实体带 @TableLogic，常规查询自动过滤 deleted=0，因此这里用原生 SQL
      */
-    IPage<Sop> selectByUserId(Page<Sop> page, Long userId);
+    @Select("SELECT * FROM sop WHERE deleted = 1 AND user_id = #{userId} ORDER BY updated_at DESC")
+    List<Sop> selectDeletedByUser(@org.apache.ibatis.annotations.Param("userId") Long userId);
+
+    /**
+     * 回收站恢复（4.8）
+     * @return 影响行数
+     */
+    @Update("UPDATE sop SET deleted = 0 WHERE id = #{id} AND user_id = #{userId} AND deleted = 1")
+    int restoreDeleted(@org.apache.ibatis.annotations.Param("id") Long id, @org.apache.ibatis.annotations.Param("userId") Long userId);
+
+    /**
+     * 彻底删除（回收站清除，4.8）
+     * @return 影响行数
+     */
+    @Delete("DELETE FROM sop WHERE id = #{id} AND user_id = #{userId} AND deleted = 1")
+    int purgeDeleted(@org.apache.ibatis.annotations.Param("id") Long id, @org.apache.ibatis.annotations.Param("userId") Long userId);
 }

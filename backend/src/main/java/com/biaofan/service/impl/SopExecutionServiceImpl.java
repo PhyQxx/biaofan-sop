@@ -3,16 +3,24 @@ package com.biaofan.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.biaofan.entity.*;
+import com.biaofan.exception.ForbiddenException;
+import com.biaofan.exception.NotFoundException;
 import com.biaofan.mapper.*;
 import com.biaofan.service.GamificationService;
 import com.biaofan.service.NotificationService;
+import com.biaofan.service.SopAccessService;
 import com.biaofan.service.SopExecutionService;
+import com.biaofan.service.StepImageVerificationService;
+import com.biaofan.service.OrganizationService;
+import com.biaofan.service.SopVersionService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.*;
@@ -32,8 +40,11 @@ public class SopExecutionServiceImpl implements SopExecutionService {
     private final ExecutionStepRecordMapper stepRecordMapper;
     private final NotificationService notificationService;
     private final GamificationService gamificationService;
-    private final com.biaofan.service.SopAiAssistService aiAssistService;
     private final ObjectMapper objectMapper;
+    private final SopAccessService sopAccessService;
+    private final SopVersionService versionService;
+    private final StepImageVerificationService stepImageVerificationService;
+    private final com.biaofan.service.OrganizationService organizationService;
 
     public SopExecutionServiceImpl(
             SopExecutionMapper executionMapper,
@@ -41,15 +52,21 @@ public class SopExecutionServiceImpl implements SopExecutionService {
             ExecutionStepRecordMapper stepRecordMapper,
             NotificationService notificationService,
             GamificationService gamificationService,
-            com.biaofan.service.SopAiAssistService aiAssistService,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            SopAccessService sopAccessService,
+            SopVersionService versionService,
+            StepImageVerificationService stepImageVerificationService,
+            com.biaofan.service.OrganizationService organizationService) {
         this.executionMapper = executionMapper;
         this.sopMapper = sopMapper;
         this.stepRecordMapper = stepRecordMapper;
         this.notificationService = notificationService;
         this.gamificationService = gamificationService;
-        this.aiAssistService = aiAssistService;
         this.objectMapper = objectMapper;
+        this.sopAccessService = sopAccessService;
+        this.versionService = versionService;
+        this.stepImageVerificationService = stepImageVerificationService;
+        this.organizationService = organizationService;
     }
 
     @Override
@@ -68,7 +85,9 @@ public class SopExecutionServiceImpl implements SopExecutionService {
         }
 
         Sop sop = sopMapper.selectById(sopId);
-        if (sop == null) throw new RuntimeException("SOP不存在");
+        if (sop == null) throw new NotFoundException("SOP不存在");
+        // 仅 SOP 可见者可执行：个人 SOP 限本人，组织 SOP 限成员
+        if (!sopAccessService.canView(sop, userId)) throw new ForbiddenException("无权执行该SOP");
         if (!"published".equals(sop.getStatus())) throw new RuntimeException("SOP未发布");
 
         SopExecution ongoing = executionMapper.selectOne(
@@ -102,11 +121,13 @@ public class SopExecutionServiceImpl implements SopExecutionService {
     public boolean completeStep(Long userId, Long executionId, int stepIndex, String notes,
                                  Map<String, Object> checkData, String guidance, String imageUrl) {
         SopExecution exec = getExecution(executionId);
-        if (!exec.getExecutorId().equals(userId)) throw new RuntimeException("无权操作");
+        if (!exec.getExecutorId().equals(userId)) throw new ForbiddenException("无权操作");
         if (!"in_progress".equals(exec.getStatus())) throw new RuntimeException("执行状态不允许操作");
 
         Sop sop = sopMapper.selectById(exec.getSopId());
-        List<?> steps = parseJson(sop.getContent(), List.class);
+        if (sop == null) throw new NotFoundException("SOP已删除");
+        // 步骤以开始执行时固化的版本为准，SOP 之后被修改不影响进行中的执行
+        List<?> steps = parseJson(versionService.resolveContent(exec.getSopId(), exec.getSopVersion()), List.class);
         if (steps == null) steps = Collections.emptyList();
         if (stepIndex < 1 || stepIndex > steps.size()) throw new RuntimeException("步骤序号无效: " + stepIndex);
 
@@ -115,7 +136,12 @@ public class SopExecutionServiceImpl implements SopExecutionService {
                 .eq(ExecutionStepRecord::getExecutionId, executionId)
                 .eq(ExecutionStepRecord::getStepIndex, stepIndex)
         );
+        // 同一步骤重复提交视为成功
         if (existing != null) return stepIndex >= steps.size();
+
+        // 步骤须按顺序完成：进行中的执行单 currentStep 即下一个待完成的步骤
+        int expectedStep = exec.getCurrentStep() == null || exec.getCurrentStep() < 1 ? 1 : exec.getCurrentStep();
+        if (stepIndex != expectedStep) throw new RuntimeException("请按顺序完成步骤");
 
         ExecutionStepRecord record = new ExecutionStepRecord();
         record.setExecutionId(executionId);
@@ -144,12 +170,19 @@ public class SopExecutionServiceImpl implements SopExecutionService {
         }
         stepRecordMapper.insert(record);
 
-        // 如果有图片，异步触发 AI 验证
+        // 有照片时触发 AI 验证：放到事务提交之后异步执行，避免在大模型调用期间一直占用事务
         if (imageUrl != null && !imageUrl.isBlank()) {
-            try {
-                aiAssistService.verifyStepImage(userId, record.getId());
-            } catch (Exception e) {
-                log.warn("AI 自动验证图片失败: {}", e.getMessage());
+            Long recordId = record.getId();
+            Runnable verify = () -> stepImageVerificationService.verifyAsync(userId, recordId);
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        verify.run();
+                    }
+                });
+            } else {
+                verify.run();
             }
         }
 
@@ -164,9 +197,8 @@ public class SopExecutionServiceImpl implements SopExecutionService {
             // Pass OrgId to gamification
             gamificationService.onExecutionCompleted(userId, exec.getOrgId(), exec.getSopId());
         } else {
+            // 单步完成不再发通知：几十步的 SOP 会刷出几十条，只保留开始与完成两个节点
             exec.setCurrentStep(stepIndex + 1);
-            notificationService.createAndDispatch(userId, "step_completed",
-                    "步骤完成", "SOP《" + sop.getTitle() + "》第 " + stepIndex + " 步已完成，继续加油！", "sop", sop.getId());
         }
         exec.setUpdatedAt(LocalDateTime.now());
         executionMapper.updateById(exec);
@@ -177,7 +209,7 @@ public class SopExecutionServiceImpl implements SopExecutionService {
     @Transactional
     public void activateExecution(Long userId, Long executionId) {
         SopExecution exec = getExecution(executionId);
-        if (!exec.getExecutorId().equals(userId)) throw new RuntimeException("无权操作");
+        if (!exec.getExecutorId().equals(userId)) throw new ForbiddenException("无权操作");
         if (!"pending".equals(exec.getStatus())) return;
         exec.setStatus("in_progress");
         exec.setCurrentStep(1);
@@ -186,30 +218,51 @@ public class SopExecutionServiceImpl implements SopExecutionService {
         executionMapper.updateById(exec);
     }
 
+    /**
+     * 结束执行
+     * 步骤已全部完成时按正常完成处理并发放奖励；仍有未完成步骤时视为提前终止（cancelled），不计完成、不发放奖励。
+     * 已结束的执行单重复调用不产生任何变更。
+     */
     @Override
     @Transactional
     public void finishExecution(Long userId, Long executionId) {
         SopExecution exec = getExecution(executionId);
-        if (!exec.getExecutorId().equals(userId)) throw new RuntimeException("无权操作");
+        if (!exec.getExecutorId().equals(userId)) throw new ForbiddenException("无权操作");
+        if ("completed".equals(exec.getStatus()) || "cancelled".equals(exec.getStatus())) return;
 
-        exec.setStatus("completed");
-        exec.setCompletedAt(LocalDateTime.now());
-        exec.setUpdatedAt(LocalDateTime.now());
-        executionMapper.updateById(exec);
         Sop sop = sopMapper.selectById(exec.getSopId());
-        notificationService.createAndDispatch(userId, "execution_completed",
-                "SOP 执行完成", "SOP《" + (sop != null ? sop.getTitle() : "") + "》已标记完成！", "sop", exec.getSopId());
+        String content = versionService.resolveContent(exec.getSopId(), exec.getSopVersion());
+        List<?> steps = parseJson(content, List.class);
+        int totalSteps = steps != null ? steps.size() : 0;
+        Long doneSteps = stepRecordMapper.selectCount(
+                new LambdaQueryWrapper<ExecutionStepRecord>().eq(ExecutionStepRecord::getExecutionId, executionId));
+        boolean allStepsDone = totalSteps > 0 && doneSteps != null && doneSteps >= totalSteps;
 
-        gamificationService.onExecutionCompleted(userId, exec.getOrgId(), exec.getSopId());
+        LocalDateTime now = LocalDateTime.now();
+        String sopTitle = sop != null ? sop.getTitle() : "";
+        if (allStepsDone) {
+            exec.setStatus("completed");
+            exec.setCompletedAt(now);
+            notificationService.createAndDispatch(userId, "execution_completed",
+                    "SOP 执行完成", "您执行的 SOP《" + sopTitle + "》已全部完成！", "sop", exec.getSopId());
+            gamificationService.onExecutionCompleted(userId, exec.getOrgId(), exec.getSopId());
+        } else {
+            exec.setStatus("cancelled");
+            notificationService.createAndDispatch(userId, "execution_cancelled",
+                    "SOP 执行已终止", "SOP《" + sopTitle + "》在步骤未全部完成的情况下被终止。", "sop", exec.getSopId());
+        }
+        exec.setUpdatedAt(now);
+        executionMapper.updateById(exec);
     }
 
     @Override
     @Transactional
     public int undoLastStep(Long userId, Long executionId) {
         SopExecution exec = getExecution(executionId);
-        if (!exec.getExecutorId().equals(userId)) throw new RuntimeException("无权操作");
+        if (!exec.getExecutorId().equals(userId)) throw new ForbiddenException("无权操作");
         if (!"in_progress".equals(exec.getStatus())) throw new RuntimeException("当前状态不允许撤销");
-        if (exec.getCurrentStep() == null || exec.getCurrentStep() <= 0) return 0;
+        // 尚无已完成的步骤
+        if (exec.getCurrentStep() == null || exec.getCurrentStep() <= 1) return 0;
 
         ExecutionStepRecord lastRecord = stepRecordMapper.selectOne(
             new LambdaQueryWrapper<ExecutionStepRecord>()
@@ -221,14 +274,50 @@ public class SopExecutionServiceImpl implements SopExecutionService {
 
         int undoneStepIndex = lastRecord.getStepIndex();
         stepRecordMapper.deleteById(lastRecord.getId());
-        exec.setCurrentStep(Math.max(1, undoneStepIndex - 1));
+        // 被撤销的步骤重新成为当前步骤
+        exec.setCurrentStep(undoneStepIndex);
         exec.setUpdatedAt(LocalDateTime.now());
         executionMapper.updateById(exec);
         return undoneStepIndex;
     }
 
+    /**
+     * 把已过截止时间、仍未完成的执行单标记为逾期，并通知执行人
+     */
+    @Override
+    @Transactional
+    public void markOverdue() {
+        List<SopExecution> overdue = executionMapper.selectList(
+                new LambdaQueryWrapper<SopExecution>()
+                        .in(SopExecution::getStatus, "pending", "in_progress")
+                        .isNotNull(SopExecution::getDeadline)
+                        .lt(SopExecution::getDeadline, LocalDateTime.now()));
+        for (SopExecution exec : overdue) {
+            exec.setStatus("overdue");
+            exec.setUpdatedAt(LocalDateTime.now());
+            executionMapper.updateById(exec);
+            Sop sop = sopMapper.selectById(exec.getSopId());
+            String title = sop != null ? sop.getTitle() : "";
+            notificationService.createAndDispatch(exec.getExecutorId(), "execution_overdue", "任务已逾期",
+                    "SOP《" + title + "》已超过截止时间，请尽快处理。",
+                    "execution", exec.getId());
+            // 4.1 逾期上报：同步通知组织管理员（排除执行人自己）
+            if (exec.getOrgId() != null) {
+                java.util.Set<Long> managers = new java.util.LinkedHashSet<>(organizationService.listAdmins(exec.getOrgId()));
+                managers.remove(exec.getExecutorId());
+                for (Long managerId : managers) {
+                    notificationService.createAndDispatch(managerId, "execution_overdue", "成员任务逾期",
+                            "成员的 SOP《" + title + "》已逾期，请跟进处理。",
+                            "execution", exec.getId());
+                }
+            }
+        }
+    }
+
     @Override
     public Page<SopExecution> getMyExecutions(Long userId, String status, int page, int pageSize) {
+        if (pageSize > 100) pageSize = 100;
+        if (page < 1) page = 1;
         LambdaQueryWrapper<SopExecution> q = new LambdaQueryWrapper<SopExecution>()
                 .eq(SopExecution::getExecutorId, userId)
                 .orderByDesc(SopExecution::getCreatedAt);
@@ -240,13 +329,15 @@ public class SopExecutionServiceImpl implements SopExecutionService {
     @Override
     public SopExecution getExecution(Long executionId) {
         SopExecution e = executionMapper.selectById(executionId);
-        if (e == null) throw new RuntimeException("执行记录不存在");
+        if (e == null) throw new NotFoundException("执行记录不存在");
         return e;
     }
 
     @Override
-    public Sop getSopWithSteps(Long sopId) {
-        return sopMapper.selectById(sopId);
+    public Sop getExecutionSop(Long executionId) {
+        SopExecution exec = getExecution(executionId);
+        // 执行页看到的步骤与打卡校验使用同一份固化版本
+        return versionService.getSopAtVersion(exec.getSopId(), exec.getSopVersion());
     }
 
     @Override
@@ -261,8 +352,7 @@ public class SopExecutionServiceImpl implements SopExecutionService {
     @Override
     public int getStepCount(Long executionId) {
         SopExecution e = getExecution(executionId);
-        Sop sop = sopMapper.selectById(e.getSopId());
-        List<?> steps = parseJson(sop.getContent(), List.class);
+        List<?> steps = parseJson(versionService.resolveContent(e.getSopId(), e.getSopVersion()), List.class);
         return steps != null ? steps.size() : 0;
     }
 

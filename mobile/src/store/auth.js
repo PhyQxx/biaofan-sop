@@ -27,8 +27,20 @@ export const useAuthStore = defineStore('auth', {
         const res = await api.auth.login({ phone, password })
         if (res.data && res.data.token) {
           this.token = res.data.token
-          this.userId = res.data.userId || res.data.id
-          this.userInfo = res.data.userInfo || {}
+          // 存 refresh token（4.6 token 续期）
+          if (res.data.refreshToken) {
+            uni.setStorageSync('bf_refresh_token', res.data.refreshToken)
+          }
+          // 登录接口只返回 token，用户昵称等信息需要单独获取
+          let profile = {}
+          try {
+            const me = await api.auth.me()
+            if (me.code === 200 && me.data) profile = me.data
+          } catch (e) {
+            // 获取用户信息失败不影响登录
+          }
+          this.userId = profile.id || ''
+          this.userInfo = { id: profile.id, nickname: profile.username, avatar: profile.avatar }
 
           uni.setStorageSync('bf_token', this.token)
           uni.setStorageSync('bf_userId', this.userId)
@@ -58,12 +70,10 @@ export const useAuthStore = defineStore('auth', {
       this.userInfo = null
 
       uni.removeStorageSync('bf_token')
+      uni.removeStorageSync('bf_refresh_token')
       uni.removeStorageSync('bf_userId')
       uni.removeStorageSync('bf_safeUserInfo')
       uni.removeStorageSync('bf_userInfo')
-
-      // 调用后端登出（忽略错误——登出是非关键操作）
-      api.auth.logout().catch(() => {})
 
       uni.reLaunch({ url: '/pages/login/login' })
     },

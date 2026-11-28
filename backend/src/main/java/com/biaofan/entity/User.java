@@ -21,6 +21,8 @@ public class User {
     @JsonIgnore
     private String password;
     private String role = "user"; // default role
+    /** active 正常 / banned 封禁 */
+    private String status = "active";
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

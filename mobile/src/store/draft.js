@@ -1,31 +1,62 @@
 /**
  * 离线草稿状态管理
- * 使用 uni.setStorageSync 存储，MVP 阶段无需 SQLite
+ * 离线打卡的步骤先存在本机（uni.setStorageSync），网络恢复后按步骤顺序逐条补打卡
+ *
+ * 草稿字段：
+ * - kind:      instance | execution
+ * - targetId:  实例 ID 或执行单 ID
+ * - executionId: 对应的执行单 ID（有则优先用它补打卡）
+ * - stepIndex: 步骤序号（从 1 开始）
  */
 import { defineStore } from 'pinia'
 import api from '../api'
 import { checkNetwork } from '../common/utils'
 
+/**
+ * 读取本机草稿，并把旧格式（只有 executionId）的草稿补齐字段
+ */
+function loadDrafts() {
+  const raw = uni.getStorageSync('localDrafts') || []
+  if (!Array.isArray(raw)) return []
+  return raw.map(d => {
+    if (d.kind) return d
+    return {
+      ...d,
+      kind: 'execution',
+      targetId: d.executionId,
+      note: d.note || '',
+      retryCount: d.retryCount || 0
+    }
+  })
+}
+
+function draftGroupKey(d) {
+  return `${d.kind}:${d.targetId}`
+}
+
 export const useDraftStore = defineStore('draft', {
   state: () => ({
-    drafts: uni.getStorageSync('localDrafts') || []
+    drafts: loadDrafts()
   }),
-  
+
   getters: {
-    hasPendingDrafts: (state) => state.drafts.some(d => !d.synced)
+    hasPendingDrafts: (state) => state.drafts.some(d => !d.synced),
+    pendingCount: (state) => state.drafts.filter(d => !d.synced).length
   },
-  
+
   actions: {
     /**
-     * 添加草稿（离线时调用）
+     * 保存一条离线打卡
      */
-    addDraft(executionId, stepIndex, photoLocalPath, note) {
+    addDraft({ kind, id, executionId, stepIndex, photoLocalPath, note }) {
       const draft = {
         id: this.genUUID(),
-        executionId,
+        kind,
+        targetId: id,
+        executionId: executionId || null,
         stepIndex,
-        photoLocalPath,
-        note,
+        photoLocalPath: photoLocalPath || '',
+        note: note || '',
         localTimestamp: new Date().toISOString(),
         synced: false,
         retryCount: 0
@@ -34,142 +65,97 @@ export const useDraftStore = defineStore('draft', {
       this.save()
       return draft
     },
-    
+
     /**
-     * 同步所有草稿到服务器
+     * 补打一条草稿：先上传照片，再调用步骤打卡接口。
+     * 服务端对重复打卡是幂等的，对未按顺序的打卡会拒绝。
+     */
+    async syncDraft(draft) {
+      let imageUrl = ''
+      if (draft.photoLocalPath) {
+        const uploadRes = await api.upload.image(draft.photoLocalPath)
+        imageUrl = (uploadRes.data && uploadRes.data.url) || ''
+      }
+      const payload = { notes: draft.note, imageUrl }
+      if (draft.executionId) {
+        await api.execution.completeStep(draft.executionId, draft.stepIndex, payload)
+      } else if (draft.kind === 'instance') {
+        await api.instance.completeStep(draft.targetId, draft.stepIndex, payload)
+      } else {
+        await api.execution.completeStep(draft.targetId, draft.stepIndex, payload)
+      }
+      draft.synced = true
+    },
+
+    /**
+     * 同步全部草稿：按任务分组，组内按步骤顺序逐条补打卡；某一组遇到失败则该组停止，其余组继续
+     * @return { success, failed }
      */
     async syncAll() {
       const pendingDrafts = this.drafts.filter(d => !d.synced)
-      if (pendingDrafts.length === 0) return { success: 0, failed: 0, skipped: 0 }
+      if (pendingDrafts.length === 0) return { success: 0, failed: 0 }
 
-      // Check network before starting sync loop
-      const isOnline = await checkNetwork()
-      if (!isOnline) {
+      if (!(await checkNetwork())) {
         console.log('[Draft] 离线状态，跳过同步')
-        return { success: 0, failed: 0, skipped: pendingDrafts.length }
+        return { success: 0, failed: pendingDrafts.length }
       }
-      
-      // 按 executionId 分组
-      const grouped = {}
+
+      const groups = {}
       pendingDrafts.forEach(d => {
-        if (!grouped[d.executionId]) {
-          grouped[d.executionId] = []
-        }
-        grouped[d.executionId].push(d)
+        const key = draftGroupKey(d)
+        if (!groups[key]) groups[key] = []
+        groups[key].push(d)
       })
-      
-      // 逐个 executionId 同步
+
       let success = 0
       let failed = 0
-      for (const [executionId, steps] of Object.entries(grouped)) {
-        // Check network before each sync call
-        if (!await checkNetwork()) {
-          failed += steps.length
-          continue
-        }
-        try {
-          // 先上传图片，获取远程 URL；图片上传失败的步骤跳过，保留重试
-          const uploadResults = await Promise.all(steps.map(async (step) => {
-            let photoUrl = ''
-            let uploadFailed = false
-            if (step.photoLocalPath) {
-              try {
-                const uploadRes = await api.upload.image(step.photoLocalPath)
-                photoUrl = uploadRes.data.url
-              } catch (e) {
-                console.error('图片上传失败:', e)
-                uploadFailed = true
-              }
-            }
-            return { step, photoUrl, uploadFailed }
-          }))
-          
-          // 分离上传成功和失败的步骤
-          const successSteps = uploadResults.filter(r => !r.uploadFailed)
-          const failedSteps = uploadResults.filter(r => r.uploadFailed)
-          
-          // 只有上传成功的步骤才调用同步接口
-          if (successSteps.length > 0) {
-            const stepsWithUrls = successSteps.map(r => ({
-              stepIndex: r.step.stepIndex,
-              photoUrl: r.photoUrl,
-              note: r.step.note,
-              localTimestamp: r.step.localTimestamp
-            }))
-            
-            await api.draft.sync({
-              executionId: parseInt(executionId),
-              steps: stepsWithUrls
-            })
-            
-            // 标记上传成功的步骤为已同步
-            successSteps.forEach(r => {
-              r.step.synced = true
-            })
+      for (const key of Object.keys(groups)) {
+        const list = groups[key].sort((a, b) => a.stepIndex - b.stepIndex)
+        for (const draft of list) {
+          if (!(await checkNetwork())) {
+            failed += 1
+            continue
           }
-          
-          // 图片上传失败的步骤增加重试计数，不标记synced，保留重试
-          failedSteps.forEach(r => {
-            r.step.retryCount = (r.step.retryCount || 0) + 1
-          })
-          
-          const syncedCount = successSteps.length
-          success += syncedCount
-          if (syncedCount > 0) {
-            uni.showToast({ title: `已同步 ${syncedCount} 条草稿`, icon: 'success' })
-          } else {
-            uni.showToast({ title: '图片上传失败，待重试', icon: 'none' })
+          try {
+            await this.syncDraft(draft)
+            success += 1
+          } catch (e) {
+            console.error('草稿同步失败:', e)
+            draft.retryCount = (draft.retryCount || 0) + 1
+            failed += list.filter(x => !x.synced).length
+            break
           }
-        } catch (e) {
-          console.error('草稿同步失败:', e)
-          failed += steps.length
-          // 增加重试计数
-          steps.forEach(step => {
-            step.retryCount = (step.retryCount || 0) + 1
-          })
         }
       }
 
       this.save()
-      return { success, failed, skipped: 0 }
+      if (success > 0) {
+        uni.showToast({ title: `已同步 ${success} 条打卡`, icon: 'success' })
+      }
+      return { success, failed }
     },
-    
+
     /**
-     * 手动触发单条草稿同步
+     * 手动触发单条草稿同步（之前的步骤未完成时服务端会拒绝，需按顺序同步）
      */
     async syncOne(draftId) {
       const draft = this.drafts.find(d => d.id === draftId)
       if (!draft || draft.synced) return
-      
+
       try {
-        let photoUrl = ''
-        if (draft.photoLocalPath) {
-          const uploadRes = await api.upload.image(draft.photoLocalPath)
-          photoUrl = uploadRes.data.url
-        }
-        
-        await api.draft.sync({
-          executionId: parseInt(draft.executionId),
-          steps: [{
-            stepIndex: draft.stepIndex,
-            photoUrl,
-            note: draft.note,
-            localTimestamp: draft.localTimestamp,
-            synced: true
-          }]
-        })
-        
-        draft.synced = true
+        await this.syncDraft(draft)
         this.save()
         uni.showToast({ title: '同步成功', icon: 'success' })
       } catch (e) {
         draft.retryCount = (draft.retryCount || 0) + 1
         this.save()
-        uni.showToast({ title: '同步失败', icon: 'none' })
+        if (!(e && typeof e === 'object' && e.code !== undefined)) {
+          uni.showToast({ title: '同步失败', icon: 'none' })
+        }
         throw e
       }
     },
-    
+
     /**
      * 删除草稿
      */
@@ -180,14 +166,22 @@ export const useDraftStore = defineStore('draft', {
         this.save()
       }
     },
-    
+
+    /**
+     * 清除已同步的草稿
+     */
+    clearSynced() {
+      this.drafts = this.drafts.filter(d => !d.synced)
+      this.save()
+    },
+
     /**
      * 保存到本地存储
      */
     save() {
       uni.setStorageSync('localDrafts', this.drafts)
     },
-    
+
     /**
      * 生成 UUID
      */

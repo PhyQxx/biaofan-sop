@@ -16,9 +16,11 @@ public class SopException {
     @TableId(type = IdType.AUTO)
     private Long id;
     private Long executionId;   // 执行记录ID
+    private Integer stepIndex;  // 异常发生的步骤序号
     private Long reporterId;   // 上报人
     private String type;       // abnormal / timeout / error
     private String description; // 异常描述
+    private String imageUrls;   // 现场照片地址数组（JSON）
     private String aiDiagnosis; // AI 诊断结果
     private String status;     // pending / resolved
     private Long resolvedBy;   // 处理人

@@ -69,6 +69,14 @@ public interface UserService {
     void updatePassword(Long userId, String oldPassword, String newPassword);
 
     /**
+     * 忘记密码：短信验证码校验通过后重置密码（4.6）
+     * @param phone 手机号
+     * @param code 短信验证码
+     * @param newPassword 新密码（至少 6 位）
+     */
+    void resetPassword(String phone, String code, String newPassword);
+
+    /**
      * 更新手机号（需验证短信验证码）
      * @param userId 用户ID
      * @param phone 新手机号

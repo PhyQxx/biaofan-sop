@@ -1,0 +1,68 @@
+# 标帆 SOP 一键部署：MySQL + Redis + 后端 + PC 前端
+# 用法：
+#   cd docker
+#   JWT_SECRET=<至少32位随机串> MYSQL_ROOT_PASSWORD=<root密码> docker compose up -d
+#
+# 首次启动：执行 backend/sql/migrations/*.sql 初始化表结构（仓库未包含建表脚本）
+#   docker compose exec -T mysql mysql -uroot -p$MYSQL_ROOT_PASSWORD biaofan < ../backend/sql/migrations/20261129_phase3.sql
+#   docker compose exec -T mysql mysql -uroot -p$MYSQL_ROOT_PASSWORD biaofan < ../backend/sql/migrations/20261130_phase4.sql
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请设置 MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: biaofan
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-uroot", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ../backend
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      MYSQL_URL: jdbc:mysql://mysql:3306/biaofan?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      REDIS_HOST: redis
+      JWT_SECRET: ${JWT_SECRET:?请设置 JWT_SECRET（至少 32 位随机串）}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:*}
+      SMS_DEV_LOG_CODE: ${SMS_DEV_LOG_CODE:-false}
+      JAVA_OPTS: -Xms256m -Xmx512m
+    volumes:
+      - uploads:/app/uploads
+    ports:
+      - "8013:8013"
+
+  frontend:
+    build: ../frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "8011:8011"
+
+volumes:
+  mysql-data:
+  redis-data:
+  uploads:

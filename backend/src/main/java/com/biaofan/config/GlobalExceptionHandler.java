@@ -1,6 +1,8 @@
 package com.biaofan.config;
 
 import com.biaofan.dto.Result;
+import com.biaofan.exception.ForbiddenException;
+import com.biaofan.exception.NotFoundException;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -16,29 +18,15 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    /**
-     * 自定义异常：资源不存在（404）
-     */
-    public static class ResourceNotFoundException extends RuntimeException {
-        public ResourceNotFoundException(String msg) { super(msg); }
-    }
-
-    /**
-     * 自定义异常：无权访问（403）
-     */
-    public static class UnauthorizedException extends RuntimeException {
-        public UnauthorizedException(String msg) { super(msg); }
-    }
-
-    @ExceptionHandler(ResourceNotFoundException.class)
+    @ExceptionHandler(NotFoundException.class)
     @ResponseStatus(HttpStatus.NOT_FOUND)
-    public Result<Void> handleNotFound(ResourceNotFoundException e) {
+    public Result<Void> handleNotFound(NotFoundException e) {
         return Result.fail(404, e.getMessage());
     }
 
-    @ExceptionHandler(UnauthorizedException.class)
+    @ExceptionHandler(ForbiddenException.class)
     @ResponseStatus(HttpStatus.FORBIDDEN)
-    public Result<Void> handleForbidden(UnauthorizedException e) {
+    public Result<Void> handleForbidden(ForbiddenException e) {
         return Result.fail(403, e.getMessage());
     }
 

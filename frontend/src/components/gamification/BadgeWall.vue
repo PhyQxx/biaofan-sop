@@ -50,8 +50,8 @@ const props = defineProps<{ badges: Badge[] }>()
 defineEmits<{ 'badge-click': [badge: Badge] }>()
 
 const showLocked = ref(false)
-const unlockedBadges = computed(() => props.badges.filter((b) => b.unlockedAt))
-const lockedBadges = computed(() => props.badges.filter((b) => !b.unlockedAt))
+const unlockedBadges = computed(() => props.badges.filter((b) => b.unlocked))
+const lockedBadges = computed(() => props.badges.filter((b) => !b.unlocked))
 </script>
 
 <style scoped>

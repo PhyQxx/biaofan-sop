@@ -6,7 +6,6 @@
       <div class="history-desc">{{ item.description }}</div>
       <div class="history-meta">
         <span class="history-date">{{ formatDate(item.createdAt) }}</span>
-        <span class="history-balance">余额：{{ item.balance }}</span>
       </div>
     </div>
     <div class="history-change" :class="item.change > 0 ? 'income' : 'expense'">
@@ -28,7 +27,7 @@ import type { ScoreHistory } from '@/api/gamification'
 const props = defineProps<{ item: ScoreHistory }>()
 
 const icon = computed(() => ({
-  execution: '📋', redeem: '🎁', badge: '🏅', streak: '🔥', level_up: '⬆️',
+  earn: '📋', redeem: '🎁',
 }[props.item.type] || '💰'))
 
 function formatDate(dateStr: string) {

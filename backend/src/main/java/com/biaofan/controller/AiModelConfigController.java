@@ -18,11 +18,14 @@ public class AiModelConfigController {
     private final AiService aiService;
 
     /**
-     * 获取当前用户的 AI 配置
+     * 获取当前用户的 AI 配置（API Key 不返回）
      */
     @GetMapping
     public Result<AiModelConfig> getMyConfig(@AuthenticationPrincipal Long userId) {
         AiModelConfig config = aiService.getUserConfig(userId);
+        if (config != null) {
+            config.setApiKey(null);
+        }
         return Result.ok(config);
     }
 

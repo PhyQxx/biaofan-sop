@@ -1,6 +1,7 @@
 package com.biaofan.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
@@ -42,4 +43,8 @@ public class AdminAuditLog {
     
     /** Action timestamp */
     private LocalDateTime createdAt;
+
+    /** 管理员昵称（列表接口批量填充，非持久化字段） */
+    @TableField(exist = false)
+    private String adminName;
 }

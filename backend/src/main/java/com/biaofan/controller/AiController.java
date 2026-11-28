@@ -8,14 +8,13 @@ import com.biaofan.service.SopAiAssistService;
 import com.biaofan.dto.ai.AiChatRequest;
 import com.biaofan.dto.ai.SopAiAssistRequest;
 import com.biaofan.dto.ai.SopAiCreateRequest;
+import com.biaofan.service.AiRateLimitService;
 import com.biaofan.service.AiService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.Duration;
 import java.util.Map;
 
 /**
@@ -30,22 +29,13 @@ public class AiController {
     private final SopAiAssistService sopAiAssistService;
     private final AiService aiService;
     private final SopMapper sopMapper;
-    private final StringRedisTemplate redisTemplate;
-
-    private static final String AI_RATE_PREFIX = "ai_rate:";
-    private static final int AI_RATE_LIMIT = 10; // 每用户每分钟 10 次
-    private static final Duration AI_RATE_WINDOW = Duration.ofMinutes(1);
+    private final AiRateLimitService aiRateLimitService;
 
     /**
      * AI 接口限流检查，超限返回 true
      */
     private boolean isAiRateLimited(Long userId) {
-        String key = AI_RATE_PREFIX + userId;
-        Long count = redisTemplate.opsForValue().increment(key);
-        if (count != null && count == 1) {
-            redisTemplate.expire(key, AI_RATE_WINDOW);
-        }
-        return count != null && count > AI_RATE_LIMIT;
+        return aiRateLimitService.isLimited(userId);
     }
 
     /**
@@ -121,7 +111,7 @@ public class AiController {
     }
 
     /**
-     * 组织级智能 Q&A
+     * 组织级智能 Q&A（仅组织成员可用）
      * POST /api/ai/org/qa
      */
     @PostMapping("/org/qa")
@@ -133,8 +123,12 @@ public class AiController {
         if (request.getOrgId() == null) {
             return Result.fail(400, "orgId 不能为空");
         }
-        String reply = sopAiAssistService.getOrgQa(userId, request.getOrgId(), request.getQuestion());
-        return Result.ok(reply);
+        try {
+            String reply = sopAiAssistService.getOrgQa(userId, request.getOrgId(), request.getQuestion());
+            return Result.ok(reply);
+        } catch (RuntimeException e) {
+            return Result.fail(e, 400);
+        }
     }
 
     /**
@@ -149,6 +143,43 @@ public class AiController {
         }
         String reply = aiService.chat(userId, request);
         return Result.ok(reply);
+    }
+
+    /**
+     * 通用 AI 对话流式版（4.5）
+     * POST /api/ai/chat/stream → SSE 事件流：delta（增量）/ done（完整内容）/ error
+     */
+    @PostMapping("/chat/stream")
+    public org.springframework.web.servlet.mvc.method.annotation.SseEmitter chatStream(
+            @AuthenticationPrincipal Long userId,
+            @Valid @RequestBody AiChatRequest request) {
+        if (isAiRateLimited(userId)) {
+            throw new com.biaofan.exception.ForbiddenException("AI 请求过于频繁，请稍后再试");
+        }
+        org.springframework.web.servlet.mvc.method.annotation.SseEmitter emitter =
+                new org.springframework.web.servlet.mvc.method.annotation.SseEmitter(0L);
+        aiService.chatStream(userId, request, emitter);
+        return emitter;
+    }
+
+    /**
+     * 组织级智能 Q&A 流式版（4.5，仅组织成员）
+     * POST /api/ai/org/qa/stream → SSE 事件流：delta / done / error
+     */
+    @PostMapping("/org/qa/stream")
+    public org.springframework.web.servlet.mvc.method.annotation.SseEmitter orgQaStream(
+            @AuthenticationPrincipal Long userId,
+            @Valid @RequestBody OrgQaRequest request) {
+        if (isAiRateLimited(userId)) {
+            throw new com.biaofan.exception.ForbiddenException("AI 请求过于频繁，请稍后再试");
+        }
+        if (request.getOrgId() == null) {
+            throw new RuntimeException("orgId 不能为空");
+        }
+        org.springframework.web.servlet.mvc.method.annotation.SseEmitter emitter =
+                new org.springframework.web.servlet.mvc.method.annotation.SseEmitter(0L);
+        sopAiAssistService.getOrgQaStream(userId, request.getOrgId(), request.getQuestion(), emitter);
+        return emitter;
     }
 
     /**

@@ -22,7 +22,7 @@ public interface ScheduleTaskService {
      * @param userId 用户ID
      * @param cronExpression Cron表达式（如0 0 9 * * ?）
      */
-    void create(Long sopId, Long userId, String cronExpression);
+    void create(Long sopId, Long userId, String cronExpression, List<Long> assigneeIds);
 
     /**
      * 删除SOP的定时任务

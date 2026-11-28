@@ -50,7 +50,12 @@
 
     <div class="sop-grid" v-if="sops.length">
       <div v-for="sop in sops" :key="sop.id" class="sop-card">
-        <div class="sop-category">{{ ({daily:'日SOP',weekly:'周SOP',monthly:'月SOP',yearly:'年SOP'} as any)[sop.category] || sop.category }}</div>
+        <div class="sop-category">
+          {{ sop.category }}
+          <template v-if="sop.period && sop.period !== 'none'">
+            · {{ ({daily:'每天',weekly:'每周',monthly:'每月',yearly:'每年'} as any)[sop.period] }}
+          </template>
+        </div>
         <h4 class="sop-title" @click="router.push(`/sop/${sop.id}/edit`)" style="cursor:pointer">{{ sop.title }}</h4>
         <p class="sop-desc">{{ sop.description || '暂无描述' }}</p>
         <div class="sop-footer">
@@ -60,7 +65,14 @@
         <div class="sop-actions">
           <button class="btn-xs" @click.stop="router.push(`/sop/${sop.id}/versions`)">📋 版本历史</button>
           <button class="btn-xs" @click.stop="router.push(`/sop/${sop.id}/edit`)">✏️ 编辑</button>
-          <button class="btn-xs btn-start" v-if="sop.status === 'published'" @click.stop="router.push('/execution')">▶️ 去执行</button>
+          <button
+            class="btn-xs btn-start"
+            v-if="sop.status === 'published'"
+            :disabled="startingId !== null"
+            @click.stop="startExecution(sop)"
+          >
+            {{ startingId === sop.id ? '启动中...' : '▶️ 去执行' }}
+          </button>
         </div>
       </div>
     </div>
@@ -79,6 +91,7 @@
  */
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { useSopStore } from '@/stores/sop'
 import request from '@/api'
@@ -97,6 +110,35 @@ const total = ref(0)
 const pendingExec = ref(0)
 const inProgressExec = ref(0)
 const completedRate = ref(0)
+const startingId = ref<number | null>(null)
+
+/**
+ * 发起执行
+ * 若该 SOP 已有未完成的周期任务，直接进入该任务；否则新建一条单次执行并进入执行页
+ */
+const startExecution = async (sop: any) => {
+  if (startingId.value !== null) return
+  startingId.value = sop.id
+  try {
+    const instRes: any = await request.get('/instance/my', { params: { page: 1, pageSize: 50 } })
+    const insts = instRes.code === 200 && Array.isArray(instRes.data?.records) ? instRes.data.records : []
+    const ongoing = insts.find((i: any) => i.sopId === sop.id && (i.status === 'pending' || i.status === 'in_progress'))
+    if (ongoing) {
+      router.push(`/instance/${ongoing.id}`)
+      return
+    }
+    const res: any = await request.post(`/execution/start/${sop.id}`)
+    if (res.code === 200 && res.data?.id) {
+      router.push(`/execution/${res.data.id}`)
+    } else {
+      ElMessage.error(res.message || '发起执行失败')
+    }
+  } catch {
+    ElMessage.error('发起执行失败')
+  } finally {
+    startingId.value = null
+  }
+}
 
 const greeting = computed(() => {
   const h = new Date().getHours()

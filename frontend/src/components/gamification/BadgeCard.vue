@@ -2,21 +2,21 @@
   <div
     class="badge-card"
     :class="{
-      'badge-unlocked': badge.unlockedAt,
-      'badge-locked': !badge.unlockedAt,
-      [`rarity-${badge.rarity}`]: badge.unlockedAt,
+      'badge-unlocked': badge.unlocked,
+      'badge-locked': !badge.unlocked,
+      [`rarity-${badge.rarity}`]: badge.unlocked,
     }"
     @click="$emit('click')"
   >
     <div class="badge-icon-wrap">
-      <span class="badge-icon">{{ badge.unlockedAt ? badge.icon : '❓' }}</span>
+      <span class="badge-icon">{{ badge.unlocked ? badge.icon : '❓' }}</span>
     </div>
     <div class="badge-name">{{ badge.name }}</div>
-    <div class="badge-date" v-if="badge.unlockedAt">{{ formatDate(badge.unlockedAt) }}</div>
+    <div class="badge-date" v-if="badge.unlocked">已解锁</div>
     <div class="badge-date" v-else-if="badge.progress !== undefined">
       {{ badge.progress }}/{{ badge.target }}
     </div>
-    <div class="badge-progress-bar" v-if="!badge.unlockedAt && badge.progress !== undefined">
+    <div class="badge-progress-bar" v-if="!badge.unlocked && badge.progress !== undefined">
       <div
         class="badge-progress-fill"
         :style="{ width: `${((badge.progress || 0) / (badge.target || 1)) * 100}%` }"
@@ -39,11 +39,6 @@ import type { Badge } from '@/api/gamification'
 defineProps<{ badge: Badge }>()
 defineEmits<{ click: [] }>()
 
-function formatDate(dateStr?: string) {
-  if (!dateStr) return ''
-  const d = new Date(dateStr)
-  return `${d.getMonth() + 1}-${d.getDate()}`
-}
 </script>
 
 <style scoped>

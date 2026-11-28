@@ -47,7 +47,12 @@ public class SopIndexingServiceImpl implements SopIndexingService {
         List<String> chunks = chunkSop(sop);
 
         // 3. 向量化并存储
-        AiModelConfig config = aiService.getEffectiveConfig(sop.getUserId());
+        // 统一使用全局配置：索引与检索必须用同一个向量模型，否则维度不一致
+        AiModelConfig config = aiService.getGlobalConfig();
+        if (config == null) {
+            log.error("未配置全局 AI 模型，无法为 SOP {} 生成向量索引", sopId);
+            return;
+        }
         AiModel model = aiModelFactory.getModel(config.getModelType());
 
         for (int i = 0; i < chunks.size(); i++) {
@@ -81,9 +86,17 @@ public class SopIndexingServiceImpl implements SopIndexingService {
         List<Sop> sops = sopMapper.selectList(new LambdaQueryWrapper<Sop>()
                 .eq(Sop::getStatus, "published"));
         log.info("开始全量重新索引，共 {} 个 SOP", sops.size());
+        int failed = 0;
         for (Sop sop : sops) {
-            indexSop(sop.getId());
+            try {
+                indexSop(sop.getId());
+            } catch (Exception e) {
+                // 单个 SOP 失败不影响其余
+                failed++;
+                log.error("SOP {} 重建索引失败", sop.getId(), e);
+            }
         }
+        log.info("全量重新索引结束，共 {} 个 SOP，失败 {} 个", sops.size(), failed);
     }
 
     /**

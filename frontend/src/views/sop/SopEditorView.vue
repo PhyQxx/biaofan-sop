@@ -47,10 +47,22 @@
         <div class="meta-item">
           <label>分类</label>
           <select v-model="form.category" class="meta-select">
-            <option value="daily">日 SOP</option>
-            <option value="weekly">周 SOP</option>
-            <option value="monthly">月 SOP</option>
-            <option value="yearly">年 SOP</option>
+            <option value="安全">安全</option>
+            <option value="卫生">卫生</option>
+            <option value="设备">设备</option>
+            <option value="服务">服务</option>
+            <option value="培训">培训</option>
+            <option value="其他">其他</option>
+          </select>
+        </div>
+        <div class="meta-item">
+          <label>执行周期</label>
+          <select v-model="form.period" class="meta-select">
+            <option value="none">不重复</option>
+            <option value="daily">每天</option>
+            <option value="weekly">每周</option>
+            <option value="monthly">每月</option>
+            <option value="yearly">每年</option>
           </select>
         </div>
         <div class="meta-item">
@@ -109,6 +121,22 @@
                     <div class="meta-field">
                       <label>预计耗时（分钟）</label>
                       <input v-model.number="step.duration" type="number" class="step-duration" placeholder="30" />
+                    </div>
+                  </div>
+
+                  <!-- 检查项编辑（4.4）：执行时逐项核对 -->
+                  <div class="check-items-edit" @click.stop>
+                    <div class="check-items-header">
+                      <label>检查项（{{ step.checkItems.length }}）</label>
+                      <button type="button" class="btn-add-check" @click="addCheckItem(Number(index))">＋ 添加检查项</button>
+                    </div>
+                    <div class="check-item-edit" v-for="(ci, ciIndex) in step.checkItems" :key="ciIndex">
+                      <input v-model="ci.label" class="check-input" placeholder="检查项名称，如：确认电源已关闭" />
+                      <label class="check-required-label" title="执行时必须填写才能完成该步骤">
+                        <input type="checkbox" v-model="ci.isRequired" />
+                        必填
+                      </label>
+                      <button type="button" class="btn-remove-check" @click="removeCheckItem(Number(index), Number(ciIndex))">✕</button>
                     </div>
                   </div>
                 </template>
@@ -209,6 +237,23 @@
                 <span class="preview-label">Cron：</span>
                 <code>{{ buildCron() }}</code>
               </div>
+
+              <!-- 指派给组织成员（3.11，仅组织 SOP） -->
+              <div class="schedule-assign" v-if="form.scope.startsWith('org_')">
+                <label class="assign-label">指派给（可多选，留空只提醒自己）</label>
+                <div class="assign-grid" v-if="orgMembers.length">
+                  <label
+                    v-for="m in orgMembers.filter(m => m.userId !== myUserId)"
+                    :key="m.userId"
+                    class="assign-check"
+                    :class="{ checked: scheduleForm.assigneeIds.includes(m.userId) }"
+                  >
+                    <input type="checkbox" :value="m.userId" v-model="scheduleForm.assigneeIds" />
+                    <span>{{ m.username }}</span>
+                  </label>
+                </div>
+                <span v-else class="assign-empty">组织内暂无其他成员</span>
+              </div>
             </div>
 
             <div class="schedule-actions">
@@ -247,9 +292,23 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useSopStore } from '@/stores/sop'
 import { useAuthStore } from '@/stores/auth'
+import { getOrgMembers } from '@/api/org'
 import type { ApiResponse } from '@/types'
 import draggable from 'vuedraggable'
 import SopAiPanel from '@/components/ai/SopAiPanel.vue'
+
+/** 把历史数据里的检查项统一为对象格式（字符串 → 非必填检查项） */
+function normalizeCheckItems(raw: unknown): StepCheckItem[] {
+  if (!Array.isArray(raw)) return []
+  return raw.map((item) => {
+    if (typeof item === 'string') return { label: item, isRequired: false }
+    if (item && typeof item === 'object' && 'label' in item) {
+      const obj = item as Record<string, unknown>
+      return { label: String(obj.label ?? ''), isRequired: !!obj.isRequired }
+    }
+    return { label: String(item ?? ''), isRequired: false }
+  }).filter((c) => c.label)
+}
 
 /** 定时任务信息 */
 interface ScheduleTaskInfo {
@@ -273,15 +332,25 @@ const authStore = useAuthStore()
 
 const userOrganizations = computed(() => authStore.userOrganizations)
 
-const isEdit = !!route.params.id
+/** 当前编辑的 SOP ID：新建保存成功后即写入，之后的保存都走更新，避免重复创建 */
+const currentId = ref<number | null>(route.params.id ? Number(route.params.id) : null)
+const isEdit = computed(() => currentId.value !== null)
+const saving = ref(false)
 const tagsInput = ref('')
+
+/** 步骤检查项：执行时逐项核对（对象格式与后端 / 移动端约定一致） */
+interface StepCheckItem {
+  label: string
+  isRequired: boolean
+}
 
 const form = reactive({
   title: '',
   description: '',
-  category: 'daily',
+  category: '其他',
+  period: 'none', // 执行周期（4.3 拆分）：驱动周期实例生成
   scope: 'personal' as string, // 'personal' or 'org_{id}'
-  content: [] as { title: string; description: string; duration: number }[],
+  content: [] as { title: string; description: string; duration: number; checkItems: StepCheckItem[] }[],
   status: 'draft',
 })
 
@@ -297,6 +366,8 @@ const scheduleForm = reactive({
   weekday: '1',
   monthDay: '1',
   time: '08:00',
+  // 指派给组织成员（3.11）：到点为每人生成待执行任务
+  assigneeIds: [] as number[],
 })
 
 const selectedPreset = ref('')
@@ -365,12 +436,14 @@ function handleApplyAiSop(jsonStr: string) {
     if (parsed.title) form.title = parsed.title
     if (parsed.description) form.description = parsed.description
     if (parsed.category) form.category = parsed.category
+    if (parsed.period) form.period = parsed.period
     if (parsed.tags) tagsInput.value = Array.isArray(parsed.tags) ? parsed.tags.join(',') : parsed.tags
     if (Array.isArray(parsed.content)) {
       form.content = parsed.content.map((s: AiStepContent) => ({
         title: s.title || '',
         description: s.description || '',
         duration: s.duration || 10,
+        checkItems: normalizeCheckItems((s as Record<string, unknown>).checkItems),
       }))
     }
     ElMessage.success('AI 生成的 SOP 已应用')
@@ -430,9 +503,9 @@ const formatDateTime = (dt: string) => {
 }
 
 const loadSchedule = async () => {
-  if (!isEdit) return
+  if (currentId.value === null) return
   try {
-    const res = await sopStore.getScheduleTask(Number(route.params.id)) as unknown as ApiResponse<ScheduleTaskInfo | null>
+    const res = await sopStore.getScheduleTask(currentId.value) as unknown as ApiResponse<ScheduleTaskInfo | null>
     scheduleTask.loaded = true
     if (res.code === 200 && res.data) {
       scheduleTask.current = res.data
@@ -444,14 +517,14 @@ const loadSchedule = async () => {
 }
 
 const saveSchedule = async () => {
-  if (!isEdit) return
+  if (currentId.value === null) return
   const cron = buildCron()
   if (!cron) {
     ElMessage.warning('请选择定时时间')
     return
   }
   try {
-    await sopStore.saveScheduleTask(Number(route.params.id), cron)
+    await sopStore.saveScheduleTask(currentId.value, cron, scheduleForm.assigneeIds)
     ElMessage.success('定时任务保存成功')
     await loadSchedule()
   } catch (e: unknown) {
@@ -461,9 +534,9 @@ const saveSchedule = async () => {
 }
 
 const resetSchedule = async () => {
-  if (!isEdit) return
+  if (currentId.value === null) return
   try {
-    await sopStore.deleteScheduleTask(Number(route.params.id))
+    await sopStore.deleteScheduleTask(currentId.value)
     ElMessage.success('定时任务已删除')
     scheduleTask.current = null
     scheduleTask.enabled = false
@@ -488,7 +561,17 @@ const toggleSchedule = async () => {
 }
 
 const addStep = () => {
-  form.content.push({ title: '', description: '', duration: 30 })
+  form.content.push({ title: '', description: '', duration: 30, checkItems: [] })
+}
+
+/** 给指定步骤添加一个检查项 */
+const addCheckItem = (stepIndex: number) => {
+  form.content[stepIndex].checkItems.push({ label: '', isRequired: false })
+}
+
+/** 删除步骤的某个检查项 */
+const removeCheckItem = (stepIndex: number, checkIndex: number) => {
+  form.content[stepIndex].checkItems.splice(checkIndex, 1)
 }
 
 const cloneStep = (index: number) => {
@@ -503,13 +586,19 @@ const removeStep = (index: number) => {
 }
 
 const handleDelete = async () => {
+  const id = currentId.value
+  if (id === null) return
   try {
     await ElMessageBox.confirm('确定要删除该 SOP 吗？删除后不可恢复。', '删除确认', {
       confirmButtonText: '删除',
       cancelButtonText: '取消',
       type: 'warning',
     })
-    await sopStore.deleteSop(Number(route.params.id))
+    const res = await sopStore.deleteSop(id)
+    if (res.code !== 200) {
+      ElMessage.error(res.message || '删除失败')
+      return
+    }
     ElMessage.success('SOP 已删除')
     router.push('/')
   } catch (e: unknown) {
@@ -525,47 +614,95 @@ const handleSave = async (status: string) => {
     ElMessage.warning('请输入标题')
     return
   }
-  const tags = tagsInput.value.split(',').map((t: string) => t.trim()).filter(Boolean)
-  
-  let targetOrgId: number | null = null
-  if (form.scope.startsWith('org_')) {
-    targetOrgId = Number(form.scope.replace('org_', ''))
-  }
-
-  const data = {
-    ...form,
-    tags,
-    status: 'draft',
-  }
+  if (saving.value) return
+  saving.value = true
   try {
-    let sid = Number(route.params.id)
-    if (isEdit) {
-      await sopStore.updateSop(sid, data)
-    } else {
-      const createRes = await sopStore.createSop(data, targetOrgId) as unknown as ApiResponse<{ id?: number }>
-      if (createRes?.code === 200 && (createRes.data?.id || createRes.data)) {
-        sid = createRes.data?.id ? createRes.data.id : Number(createRes.data)
-      }
+    const tags = tagsInput.value.split(',').map((t: string) => t.trim()).filter(Boolean)
+
+    let targetOrgId: number | null = null
+    if (form.scope.startsWith('org_')) {
+      targetOrgId = Number(form.scope.replace('org_', ''))
     }
 
-    if (status === 'published' && sid) {
-      await sopStore.publishSop(sid)
+    const previousStatus = form.status
+    const data = {
+      ...form,
+      tags,
+      status: 'draft',
+    }
+
+    // 1. 保存内容。后端业务失败时 HTTP 仍为 200，必须按返回码判断
+    if (currentId.value !== null) {
+      const updateRes = await sopStore.updateSop(currentId.value, data)
+      if (updateRes.code !== 200) {
+        ElMessage.error(updateRes.message || '保存失败')
+        return
+      }
+    } else {
+      const createRes = await sopStore.createSop(data, targetOrgId)
+      if (createRes.code !== 200 || !createRes.data?.id) {
+        ElMessage.error(createRes.message || '创建失败')
+        return
+      }
+      currentId.value = createRes.data.id
+      // 地址栏切到编辑页，之后再次保存走更新，避免重复创建
+      router.replace(`/sop/${createRes.data.id}/edit`)
+    }
+    const sid = currentId.value
+
+    // 2. 以服务端状态为准：已发布的组织 SOP 被普通成员修改后会退回草稿
+    const fresh = await sopStore.getSopById(sid)
+    if (fresh.code === 200 && fresh.data) {
+      form.status = fresh.data.status || 'draft'
+    }
+
+    // 3. 发布 / 提交审核
+    if (status === 'published') {
+      const publishRes = await sopStore.publishSop(sid)
+      if (publishRes.code !== 200) {
+        ElMessage.error(publishRes.message || '发布失败')
+        return
+      }
       form.status = 'published'
       ElMessage.success('发布成功')
-    } else if (status === 'submit' && sid) {
-      await sopStore.submitSopReview(sid)
+    } else if (status === 'submit') {
+      const submitRes = await sopStore.submitSopReview(sid)
+      if (submitRes.code !== 200) {
+        ElMessage.error(submitRes.message || '提交失败')
+        return
+      }
       form.status = 'pending_review'
       ElMessage.success('已提交审核')
+    } else if (previousStatus === 'published' && form.status === 'draft') {
+      ElMessage.info('已保存。已发布的组织 SOP 修改后会退回草稿，需重新提交审核')
     } else {
-      form.status = 'draft'
-      ElMessage.success(isEdit ? '保存成功' : '创建成功')
+      ElMessage.success('保存成功')
     }
     if (status !== 'draft') {
       router.push('/')
     }
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : '操作失败'
-    ElMessage.error(msg)
+    ElMessage.error(e instanceof Error ? e.message : '操作失败')
+  } finally {
+    saving.value = false
+  }
+}
+
+// 组织成员（定时任务指派用）
+const orgMembers = ref<{ userId: number; username: string }[]>([])
+const myUserId = computed(() => authStore.userInfo?.id)
+
+async function loadOrgMembers() {
+  const orgId = form.scope.startsWith('org_') ? Number(form.scope.replace('org_', '')) : null
+  if (!orgId) {
+    orgMembers.value = []
+    return
+  }
+  try {
+    const res = await getOrgMembers(orgId)
+    if (res.code === 200) orgMembers.value = res.data
+  } catch {
+    orgMembers.value = []
   }
 }
 
@@ -576,19 +713,28 @@ onMounted(async () => {
     await authStore.fetchMyOrgs()
   }
 
-  if (isEdit) {
-    const res = await sopStore.getSopById(Number(route.params.id)) as unknown as ApiResponse
+  if (currentId.value !== null) {
+    const res = await sopStore.getSopById(currentId.value) as unknown as ApiResponse
     if (res.code === 200) {
-      const sop = res.data as { title: string; description?: string; category?: string; content?: string; tags?: string; id?: number; orgId?: number }
+      const sop = res.data as { title: string; description?: string; category?: string; period?: string; content?: string; tags?: string; id?: number; orgId?: number; status?: string }
       form.title = sop.title
       form.description = sop.description || ''
-      form.category = sop.category || 'daily'
+      form.category = sop.category || '其他'
+      // 兼容旧数据：period 为空且 category 是周期值时继承（迁移脚本已回填，这里兜底）
+      form.period = sop.period || ((['daily', 'weekly', 'monthly', 'yearly']).includes(sop.category ?? '') ? sop.category! : 'none')
       form.scope = sop.orgId ? `org_${sop.orgId}` : 'personal'
-      form.content = (sop.content && sop.content !== 'null' && sop.content !== 'undefined') ? JSON.parse(sop.content) : []
+      form.content = (sop.content && sop.content !== 'null' && sop.content !== 'undefined')
+        ? JSON.parse(sop.content).map((s: { checkItems?: unknown } & Record<string, unknown>) => ({
+            ...s,
+            checkItems: normalizeCheckItems(s.checkItems),
+          }))
+        : []
       tagsInput.value = (sop.tags && sop.tags !== 'null' && sop.tags !== 'undefined') ? JSON.parse(sop.tags).join(',') : ''
       sopId.value = sop.id
+    form.status = sop.status || 'draft'
     }
     await loadSchedule()
+    await loadOrgMembers()
   } else {
     // 新建时，如果当前处于组织空间，自动选中该组织
     if (authStore.currentOrgId) {
@@ -851,4 +997,28 @@ onUnmounted(() => {
   font-size: 13px; cursor: pointer;
 }
 .btn-reset-schedule:hover { background: #FFF1F0; }
+
+/* 检查项编辑 */
+.check-items-edit { margin-top: 10px; padding: 10px 12px; background: #F8FAFD; border-radius: var(--radius-md); }
+.check-items-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.check-items-header label { font-size: 12px; font-weight: 600; color: var(--color-text-secondary); }
+.btn-add-check { background: none; border: none; color: var(--color-primary); font-size: 12px; cursor: pointer; padding: 0; }
+.check-item-edit { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.check-input { flex: 1; height: 30px; padding: 0 10px; border: 1.5px solid var(--color-border-light); border-radius: var(--radius-sm); font-size: 13px; }
+.check-required-label { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--color-text-secondary); white-space: nowrap; cursor: pointer; }
+.check-required-label input { accent-color: var(--color-primary); }
+.btn-remove-check { background: none; border: none; color: var(--color-error); font-size: 14px; cursor: pointer; padding: 0 2px; }
+
+/* 定时任务指派 */
+.schedule-assign { margin-top: 12px; }
+.assign-label { display: block; font-size: 12px; font-weight: 600; color: var(--color-text-secondary); margin-bottom: 6px; }
+.assign-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.assign-check {
+  display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px;
+  border: 1.5px solid var(--color-border-light); border-radius: 16px;
+  font-size: 12px; cursor: pointer; background: #fff;
+}
+.assign-check.checked { border-color: var(--color-primary); background: var(--color-primary-subtle, #F0F3FF); }
+.assign-check input { accent-color: var(--color-primary); }
+.assign-empty { font-size: 12px; color: var(--color-text-muted, #999); }
 </style>

@@ -16,6 +16,11 @@ export default defineConfig({
         target: 'http://localhost:8013',
         changeOrigin: true,
       },
+      // 上传的图片由后端作为静态资源提供
+      '/uploads': {
+        target: 'http://localhost:8013',
+        changeOrigin: true,
+      },
     },
   },
   build: {

@@ -5,6 +5,7 @@ import com.biaofan.dto.Result;
 import com.biaofan.entity.AiModelConfig;
 import com.biaofan.mapper.AiModelConfigMapper;
 import com.biaofan.service.AiService;
+import com.biaofan.service.SopIndexingService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -24,10 +25,21 @@ public class AdminAiConfigController {
 
     private final AiModelConfigMapper configMapper;
     private final AiService aiService;
+    private final SopIndexingService sopIndexingService;
 
     /**
      * 获取所有全局 AI 配置（userId = null）
      */
+    /**
+     * 重建全部已发布 SOP 的向量索引
+     * 更换向量模型或索引异常后执行，后台异步进行
+     */
+    @PostMapping("/reindex")
+    public Result<Map<String, Object>> reindex() {
+        sopIndexingService.reindexAll();
+        return Result.ok(Map.of("message", "已开始重建索引，将在后台异步执行"));
+    }
+
     @GetMapping("/global")
     public Result<Map<String, Object>> listGlobalConfigs() {
         List<AiModelConfig> list = configMapper.selectList(
@@ -35,11 +47,13 @@ public class AdminAiConfigController {
                 .isNull(AiModelConfig::getUserId)
                 .orderByDesc(AiModelConfig::getUpdatedAt)
         );
+        // API Key 仅允许写入，不返回给前端
+        list.forEach(c -> c.setApiKey(null));
         return Result.ok(Map.of("list", list, "total", list.size()));
     }
 
     /**
-     * 获取所有用户级 AI 配置
+     * 获取所有用户级 AI 配置（API Key 不返回）
      */
     @GetMapping("/users")
     public Result<Map<String, Object>> listUserConfigs() {
@@ -48,6 +62,7 @@ public class AdminAiConfigController {
                 .isNotNull(AiModelConfig::getUserId)
                 .orderByDesc(AiModelConfig::getUpdatedAt)
         );
+        list.forEach(c -> c.setApiKey(null));
         return Result.ok(Map.of("list", list, "total", list.size()));
     }
 

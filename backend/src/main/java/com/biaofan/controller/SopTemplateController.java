@@ -6,6 +6,7 @@ import com.biaofan.dto.Result;
 import com.biaofan.dto.SopRequest;
 import com.biaofan.entity.Sop;
 import com.biaofan.mapper.SopMapper;
+import com.biaofan.service.SopAccessService;
 import com.biaofan.service.SopService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -18,7 +19,7 @@ import java.util.List;
 /**
  * SOP模板控制器
  * <p>提供SOP模板的浏览、创建、更新、删除等管理功能。
- * 公开接口仅返回已发布（published）状态的模板。</p>
+ * 模板列表仅返回当前用户可见的已发布（published）SOP：个人 SOP 限本人，组织 SOP 限成员（含上级组织共享的）。</p>
  *
  * @RestController
  * @RequestMapping("/api/sop/templates")
@@ -31,26 +32,43 @@ public class SopTemplateController {
 
     private final SopService sopService;
     private final SopMapper sopMapper;
+    private final SopAccessService sopAccessService;
 
     /**
      * 获取模板列表
-     * <p>公开接口，仅返回已发布的模板，支持按分类和标签过滤。</p>
+     * <p>仅返回当前用户可见的已发布模板，支持按分类和标签过滤。</p>
      *
      * @param category 可选的分类过滤
      * @param tag      可选的标签过滤
      * @return 模板列表（仅已发布状态）
      */
-    /** 模板列表（支持分类/标签过滤）- H-09: 公开接口强制只查 published 状态 */
+    /** 模板列表（支持分类/标签过滤），只查当前用户可见的 published 状态 */
     @GetMapping
     public Result<Page<Sop>> list(
+            @AuthenticationPrincipal Long userId,
             @RequestParam(required = false) String category,
             @RequestParam(required = false) String tag,
             @RequestParam(defaultValue = "1") Integer page,
             @RequestParam(defaultValue = "20") Integer pageSize) {
-        LambdaQueryWrapper<Sop> q = new LambdaQueryWrapper<Sop>();
+        if (pageSize > 100) pageSize = 100;
+        if (page < 1) page = 1;
+        LambdaQueryWrapper<Sop> q = new LambdaQueryWrapper<>();
         if (category != null && !category.isBlank()) q.eq(Sop::getCategory, category);
-        // H-09: 公开接口强制只展示已发布的模板，忽略客户端传入的 status 参数
         q.eq(Sop::getStatus, "published");
+        // 可见范围：个人空间限本人；组织 SOP 限成员；上级组织共享的 SOP 限下级组织成员
+        SopAccessService.OrgScope scope = sopAccessService.getOrgScope(userId);
+        List<Long> memberOrgIds = scope.getMemberOrgIds();
+        List<Long> ancestorOrgIds = scope.getVisibleOrgIds().stream()
+                .filter(id -> !memberOrgIds.contains(id)).toList();
+        q.and(w -> {
+            w.nested(n -> n.isNull(Sop::getOrgId).eq(Sop::getUserId, userId));
+            if (!memberOrgIds.isEmpty()) {
+                w.or(n -> n.in(Sop::getOrgId, memberOrgIds));
+            }
+            if (!ancestorOrgIds.isEmpty()) {
+                w.or(n -> n.eq(Sop::getShareScope, "sub_shared").in(Sop::getOrgId, ancestorOrgIds));
+            }
+        });
         // Tag filtering in SQL using LIKE (tags stored as JSON array string)
         if (tag != null && !tag.isBlank()) {
             q.apply("JSON_CONTAINS(tags, {0})", "\"" + tag.replace("\\", "\\\\").replace("\"", "\\\"") + "\"");
@@ -78,7 +96,7 @@ public class SopTemplateController {
             sopService.create(userId, null, req);
             return Result.ok();
         } catch (RuntimeException e) {
-            return Result.fail(400, e.getMessage());
+            return Result.fail(e, 400);
         }
     }
 
@@ -100,7 +118,7 @@ public class SopTemplateController {
             sopService.update(id, userId, req);
             return Result.ok();
         } catch (RuntimeException e) {
-            return Result.fail(400, e.getMessage());
+            return Result.fail(e, 400);
         }
     }
 
@@ -120,7 +138,7 @@ public class SopTemplateController {
             sopService.delete(id, userId);
             return Result.ok();
         } catch (RuntimeException e) {
-            return Result.fail(404, e.getMessage());
+            return Result.fail(e, 404);
         }
     }
 }

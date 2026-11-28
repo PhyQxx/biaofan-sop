@@ -1,5 +1,6 @@
 package com.biaofan.controller;
 
+import java.util.List;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.biaofan.dto.Result;
 import com.biaofan.dto.SopRequest;
@@ -36,10 +37,13 @@ public class SopController {
             @AuthenticationPrincipal Long userId,
             @RequestParam(required = false) Long orgId,
             @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String category,
+            @RequestParam(required = false) String status) {
         if (size > 100) size = 100;
         if (page < 1) page = 1;
-        return Result.ok(sopService.getMySops(userId, orgId, page, size));
+        return Result.ok(sopService.getMySops(userId, orgId, page, size, keyword, category, status));
     }
 
     /**
@@ -56,7 +60,7 @@ public class SopController {
         try {
             return Result.ok(sopService.getById(id, userId));
         } catch (RuntimeException e) {
-            return Result.fail(404, e.getMessage());
+            return Result.fail(e, 404);
         }
     }
 
@@ -77,7 +81,7 @@ public class SopController {
             Sop sop = sopService.create(userId, orgId, req);
             return Result.created(sop);
         } catch (RuntimeException e) {
-            return Result.fail(400, e.getMessage());
+            return Result.fail(e, 400);
         }
     }
 
@@ -98,7 +102,7 @@ public class SopController {
             sopService.update(id, userId, req);
             return Result.ok();
         } catch (RuntimeException e) {
-            return Result.fail(400, e.getMessage());
+            return Result.fail(e, 400);
         }
     }
 
@@ -117,7 +121,7 @@ public class SopController {
             sopService.delete(id, userId);
             return Result.ok();
         } catch (RuntimeException e) {
-            return Result.fail(404, e.getMessage());
+            return Result.fail(e, 404);
         }
     }
 
@@ -142,7 +146,45 @@ public class SopController {
             }
             return Result.ok();
         } catch (RuntimeException e) {
-            return Result.fail(400, e.getMessage());
+            return Result.fail(e, 400);
+        }
+    }
+
+    /**
+     * 回收站：当前用户创建的、已软删除的 SOP 列表（4.8）
+     */
+    @GetMapping("/recycle-bin")
+    public Result<List<Sop>> recycleBin(@AuthenticationPrincipal Long userId) {
+        return Result.ok(sopService.getRecycleBin(userId));
+    }
+
+    /**
+     * 回收站恢复（仅 SOP 创建者）
+     */
+    @PostMapping("/{id}/restore")
+    public Result<Void> restore(
+            @PathVariable Long id,
+            @AuthenticationPrincipal Long userId) {
+        try {
+            sopService.restoreFromRecycleBin(userId, id);
+            return Result.ok();
+        } catch (RuntimeException e) {
+            return Result.fail(e, 400);
+        }
+    }
+
+    /**
+     * 回收站彻底删除（仅 SOP 创建者）
+     */
+    @DeleteMapping("/{id}/purge")
+    public Result<Void> purge(
+            @PathVariable Long id,
+            @AuthenticationPrincipal Long userId) {
+        try {
+            sopService.purgeFromRecycleBin(userId, id);
+            return Result.ok();
+        } catch (RuntimeException e) {
+            return Result.fail(e, 400);
         }
     }
 
@@ -163,7 +205,7 @@ public class SopController {
             sopService.transferToOrganization(id, userId, orgId);
             return Result.ok();
         } catch (RuntimeException e) {
-            return Result.fail(400, e.getMessage());
+            return Result.fail(e, 400);
         }
     }
 }

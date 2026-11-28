@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.biaofan.dto.Result;
 import com.biaofan.entity.Sop;
 import com.biaofan.entity.SopInstance;
+import com.biaofan.service.SopExecutionService;
 import com.biaofan.service.SopInstanceService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -28,6 +29,7 @@ import java.util.Map;
 public class SopInstanceController {
 
     private final SopInstanceService instanceService;
+    private final SopExecutionService executionService;
 
     /**
      * 从SecurityContext获取当前登录用户ID
@@ -56,6 +58,7 @@ public class SopInstanceController {
 
     /**
      * 获取指定实例详情
+     * <p>返回实例、关联的 SOP、关联的执行单 ID 及其已完成步骤记录。</p>
      *
      * @param userId 当前登录用户ID
      * @param id     实例ID
@@ -65,16 +68,22 @@ public class SopInstanceController {
     public Result<Map<String, Object>> getInstance(
             @AuthenticationPrincipal Long userId,
             @PathVariable Long id) {
-        Long currentUserId = getCurrentUserId();
         SopInstance inst = instanceService.getInstance(id);
-        if (!inst.getExecutorId().equals(currentUserId)) {
+        if (!inst.getExecutorId().equals(userId)) {
             return Result.fail(403, "无权访问该实例");
         }
         Sop sop = instanceService.getSopByInstanceId(id);
-        return Result.ok(Map.of(
-                "instance", inst,
-                "sop", sop
-        ));
+        com.biaofan.entity.SopExecution linked = instanceService.getLinkedExecution(userId, id);
+        List<com.biaofan.entity.ExecutionStepRecord> records = linked != null
+                ? executionService.getStepRecords(linked.getId()) : List.of();
+
+        Map<String, Object> data = new java.util.LinkedHashMap<>();
+        data.put("instance", inst);
+        data.put("sop", sop);
+        // 执行单 ID：上报异常、补打卡时使用
+        data.put("executionId", linked != null ? linked.getId() : null);
+        data.put("records", records);
+        return Result.ok(data);
     }
 
     /**
@@ -99,6 +108,34 @@ public class SopInstanceController {
             return Result.ok();
         } catch (RuntimeException e) {
             return Result.fail(400, e.getMessage());
+        }
+    }
+
+    /**
+     * 逾期后补做
+     * <p>把已逾期的实例恢复为可执行状态，并顺延补做期限。</p>
+     *
+     * @param userId 当前登录用户ID
+     * @param id     实例ID
+     * @return 恢复后的状态与新的截止时间
+     */
+    @PostMapping("/{id}/resume")
+    public Result<Map<String, Object>> resume(
+            @AuthenticationPrincipal Long userId,
+            @PathVariable Long id) {
+        SopInstance inst = instanceService.getInstance(id);
+        if (!inst.getExecutorId().equals(userId)) {
+            return Result.fail(403, "无权操作该实例");
+        }
+        try {
+            instanceService.resumeInstance(userId, id);
+            SopInstance refreshed = instanceService.getInstance(id);
+            Map<String, Object> data = new java.util.LinkedHashMap<>();
+            data.put("status", refreshed.getStatus());
+            data.put("deadline", refreshed.getPeriodEnd());
+            return Result.ok(data);
+        } catch (RuntimeException e) {
+            return Result.fail(e, 400);
         }
     }
 

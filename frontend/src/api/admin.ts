@@ -117,6 +117,8 @@ export interface AiModelConfig {
   apiUrl?: string
   apiKey?: string
   modelName?: string
+  // 向量模型名称：知识库索引与组织问答使用，为空时用该类型的默认向量模型
+  embeddingModelName?: string
   systemPrompt?: string
   enabled?: boolean
   temperature?: number
@@ -131,10 +133,14 @@ export const getUserAiConfigs = () =>
   request.get<any, ApiResponse<{ list: AiModelConfig[]; total: number }>>('/admin/ai-config/users')
 
 export const saveGlobalAiConfig = (data: AiModelConfig) =>
-  request.post<AiModelConfig, ApiResponse<void>>('/admin/ai-config/global', data)
+  request.post<unknown, ApiResponse<void>>('/admin/ai-config/global', data)
 
 export const deleteGlobalAiConfig = (id: number) =>
-  request.delete<number, ApiResponse<void>>(`/admin/ai-config/global/${id}`)
+  request.delete<unknown, ApiResponse<void>>(`/admin/ai-config/global/${id}`)
+
+/** 重建全部已发布 SOP 的向量索引（更换向量模型后执行，后台异步进行） */
+export const reindexKnowledgeBase = () =>
+  request.post<unknown, ApiResponse<{ message?: string }>>('/admin/ai-config/reindex')
 
 // ============ 成长规则 ============
 /**

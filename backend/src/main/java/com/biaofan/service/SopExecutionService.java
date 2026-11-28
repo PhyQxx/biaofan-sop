@@ -58,6 +58,11 @@ public interface SopExecutionService {
     void activateExecution(Long userId, Long executionId);
 
     /**
+     * 把已过截止时间、仍未完成的执行单标记为逾期，并通知执行人（定时任务调用）
+     */
+    void markOverdue();
+
+    /**
      * 获取当前用户的执行记录列表
      * @param userId 用户ID
      * @param status 执行状态（可为空，查全部）
@@ -75,11 +80,11 @@ public interface SopExecutionService {
     SopExecution getExecution(Long executionId);
 
     /**
-     * 获取SOP详情（包含所有步骤）
-     * @param sopId SOP ID
+     * 获取执行单对应的 SOP（内容为开始执行时固化的版本，包含所有步骤）
+     * @param executionId 执行记录ID
      * @return SOP实体（含步骤列表）
      */
-    Sop getSopWithSteps(Long sopId);
+    Sop getExecutionSop(Long executionId);
 
     /**
      * 获取执行记录的步骤详情列表

@@ -87,9 +87,25 @@
             <span class="sidebar-icon">📈</span>
             <span>统计</span>
           </div>
+          <div class="sidebar-item" :class="{ active: isActive('/sops') }" @click="router.push('/sops')" role="button">
+            <span class="sidebar-icon">📚</span>
+            <span>SOP 库</span>
+          </div>
+          <div class="sidebar-item" v-if="currentOrgId" :class="{ active: isActive('/org/team') }" @click="router.push('/org/team')" role="button">
+            <span class="sidebar-icon">👥</span>
+            <span>团队看板</span>
+          </div>
+          <div class="sidebar-item" :class="{ active: isActive('/org/exceptions') }" @click="router.push('/org/exceptions')" role="button">
+            <span class="sidebar-icon">🛠</span>
+            <span>异常处理</span>
+          </div>
           <div class="sidebar-item" v-if="currentOrgId" :class="{ active: isActive('/org/approvals') }" @click="router.push('/org/approvals')" role="button">
             <span class="sidebar-icon">📝</span>
             <span>审核中心</span>
+          </div>
+          <div class="sidebar-item" v-if="currentOrgId" :class="{ active: isActive('/org/dispatch') }" @click="router.push('/org/dispatch')" role="button">
+            <span class="sidebar-icon">📤</span>
+            <span>派发管理</span>
           </div>
           <div class="sidebar-item" :class="{ active: isActive('/notification') }" @click="router.push('/notification')" role="button">
             <span class="sidebar-icon">🔔</span>
@@ -136,6 +152,14 @@
               <span class="sidebar-icon">📧</span>
               <span>邮件配置</span>
             </div>
+            <div class="sidebar-item" :class="{ active: isActive('/admin/users') }" @click="router.push('/admin/users')" role="button">
+              <span class="sidebar-icon">👤</span>
+              <span>用户管理</span>
+            </div>
+            <div class="sidebar-item" :class="{ active: isActive('/admin/platform') }" @click="router.push('/admin/platform')" role="button">
+              <span class="sidebar-icon">📊</span>
+              <span>平台数据</span>
+            </div>
           </template>
         </div>
       </aside>
@@ -157,8 +181,9 @@
 /**
  * PC 端主布局组件 - 统一风格并支持主题切换
  */
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
+import { ElNotification } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { useNotificationStore } from '@/stores/notification'
 import OrgKnowledgeAssistant from '@/components/ai/OrgKnowledgeAssistant.vue'
@@ -192,6 +217,54 @@ const userOrganizations = computed(() => authStore.userOrganizations)
 const currentOrgId = computed(() => authStore.currentOrgId)
 const currentOrg = computed(() => authStore.currentOrg)
 
+const UNREAD_POLL_MS = 60000 // 保留轮询兜底（断线重连期间仍能收到未读数）
+let unreadTimer: ReturnType<typeof setInterval> | null = null
+
+// ---------- SSE 实时通知（4.5） ----------
+// EventSource 无法携带请求头，token 通过查询参数传递，后端自行校验
+let notificationSource: EventSource | null = null
+
+function connectNotificationStream() {
+  if (notificationSource) return
+  const token = localStorage.getItem('bf_token')
+  if (!token) return
+  try {
+    const source = new EventSource(`/api/notifications/stream?token=${encodeURIComponent(token)}`)
+    source.addEventListener('ready', () => {
+      // 连接就绪：立即刷新一次未读数
+      notifStore.fetchUnreadCount()
+    })
+    source.addEventListener('notification', (event) => {
+      // 收到实时通知：刷新未读数并弹提示
+      notifStore.fetchUnreadCount()
+      try {
+        const payload = JSON.parse((event as MessageEvent).data)
+        if (payload?.title) {
+          ElNotification({ title: payload.title, message: payload.content, type: 'info', duration: 5000 })
+        }
+      } catch {
+        // 消息格式异常时只刷新未读数
+      }
+    })
+    source.onerror = () => {
+      // 连接断开：关闭并退化为轮询，30 秒后重连
+      source.close()
+      notificationSource = null
+      setTimeout(() => {
+        if (authStore.token) connectNotificationStream()
+      }, 30000)
+    }
+    notificationSource = source
+  } catch (e) {
+    // 浏览器不支持 SSE：静默退化为轮询
+  }
+}
+
+function disconnectNotificationStream() {
+  notificationSource?.close()
+  notificationSource = null
+}
+
 const isAdmin = computed(() => user.value?.role === 'admin')
 const userInitial = computed(() => user.value?.username?.charAt(0)?.toUpperCase() || 'U')
 const unreadNotif = computed(() => notifStore.unreadCount)
@@ -202,6 +275,7 @@ function isActive(path: string) {
 }
 
 function handleLogout() {
+  disconnectNotificationStream()
   authStore.logout()
   router.push('/login')
 }
@@ -215,16 +289,22 @@ function handleSwitchOrg(id: number | null) {
 onMounted(() => {
   applyTheme(isDark.value)
   notifStore.fetchUnreadCount()
+  unreadTimer = setInterval(() => { notifStore.fetchUnreadCount() }, UNREAD_POLL_MS)
   if (authStore.token) {
     authStore.fetchMyOrgs()
+    connectNotificationStream()
   }
 })
 
-watch(() => route.path, (newPath) => {
-  if (['/execution', '/instance', '/notification'].some(p => newPath.startsWith(p))) {
-    notifStore.fetchUnreadCount()
-  }
-}, { immediate: false })
+onUnmounted(() => {
+  if (unreadTimer) clearInterval(unreadTimer)
+  disconnectNotificationStream()
+})
+
+// 路由切换时刷新未读数（执行、审批等操作会产生新通知）
+watch(() => route.path, () => {
+  notifStore.fetchUnreadCount()
+})
 </script>
 
 <style scoped>

@@ -4,6 +4,7 @@ package com.biaofan.job;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.biaofan.entity.Notification;
 import com.biaofan.entity.ScheduleTask;
+import com.biaofan.entity.SopExecution;
 import com.biaofan.entity.Sop;
 import com.biaofan.mapper.NotificationMapper;
 import com.biaofan.mapper.ScheduleTaskMapper;
@@ -19,6 +20,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * 定时任务Job
@@ -39,11 +41,14 @@ import java.time.LocalDateTime;
 public class ScheduleTaskJob {
 
     private final SopInstanceService instanceService;
+    private final com.biaofan.service.SopExecutionService executionService;
     private final ScheduleTaskService scheduleTaskService;
     private final ScheduleTaskMapper scheduleTaskMapper;
     private final SopMapper sopMapper;
     private final NotificationMapper notificationMapper;
     private final NotificationDispatcher notificationDispatcher;
+    private final com.biaofan.mapper.SopExecutionMapper executionMapper;
+    private final com.biaofan.service.NotificationStreamService streamService;
     private final StringRedisTemplate redisTemplate;
 
     /**
@@ -130,6 +135,16 @@ public class ScheduleTaskJob {
             // 发送外部通知（飞书/邮箱等）
             notificationDispatcher.dispatch(task.getUserId(), notif.getTitle(), notif.getContent());
 
+            // 被指派人：每人生成一条待执行任务（已有未完成的同一任务时不重复生成）并通知
+            for (Long assigneeId : parseAssigneeIds(task.getAssigneeIds())) {
+                if (assigneeId.equals(task.getUserId())) continue;
+                try {
+                    notifyAssignee(task, sop, assigneeId);
+                } catch (Exception e) {
+                    log.error("[CronTask] 通知被指派人失败 taskId={} assigneeId={}", task.getId(), assigneeId, e);
+                }
+            }
+
             // 更新下次触发时间
             scheduleTaskService.advanceNextFireTime(task.getId(), task.getCronExpression());
 
@@ -149,6 +164,55 @@ public class ScheduleTaskJob {
     }
 
     /**
+     * 定时任务到点：为被指派人生成待执行任务并通知
+     */
+    private void notifyAssignee(ScheduleTask task, Sop sop, Long assigneeId) {
+        Long ongoing = executionMapper.selectCount(
+                new LambdaQueryWrapper<SopExecution>()
+                        .eq(SopExecution::getExecutorId, assigneeId)
+                        .eq(SopExecution::getSopId, sop.getId())
+                        .in(SopExecution::getStatus, "pending", "in_progress"));
+        Long executionId = null;
+        if (ongoing == null || ongoing == 0) {
+            SopExecution exec = new SopExecution();
+            exec.setOrgId(sop.getOrgId());
+            exec.setSopId(sop.getId());
+            exec.setSopVersion(sop.getVersion());
+            exec.setExecutorId(assigneeId);
+            exec.setStatus("pending");
+            exec.setCurrentStep(1);
+            exec.setCreatedAt(LocalDateTime.now());
+            exec.setUpdatedAt(LocalDateTime.now());
+            executionMapper.insert(exec);
+            executionId = exec.getId();
+        }
+
+        Notification notif = new Notification();
+        notif.setUserId(assigneeId);
+        notif.setType("schedule_triggered");
+        notif.setTitle("SOP 定时任务提醒");
+        notif.setContent("SOP《" + sop.getTitle() + "》已到执行时间，请及时处理。");
+        notif.setSourceType(executionId != null ? "execution" : "sop");
+        notif.setSourceId(executionId != null ? executionId : sop.getId());
+        notif.setIsRead(0);
+        notif.setCreatedAt(LocalDateTime.now());
+        notificationMapper.insert(notif);
+        notificationDispatcher.dispatch(assigneeId, notif.getTitle(), notif.getContent());
+    }
+
+    /** 解析被指派人 ID 数组；为空或格式异常时返回空列表 */
+    static List<Long> parseAssigneeIds(String json) {
+        if (json == null || json.isBlank()) return List.of();
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper()
+                    .readValue(json, new com.fasterxml.jackson.core.type.TypeReference<List<Long>>() {});
+        } catch (Exception e) {
+            log.warn("[CronTask] 被指派人配置解析失败: {}", json);
+            return List.of();
+        }
+    }
+
+    /**
      * 检测逾期SOP实例
      * 每5分钟执行一次，检查并标记超期的实例
      */
@@ -162,6 +226,8 @@ public class ScheduleTaskJob {
         }
         try {
             instanceService.markOverdueInstances();
+            // 派发等不带周期的执行单按自身截止时间判断逾期
+            executionService.markOverdue();
         } catch (Exception e) {
             log.error("逾期检查异常: {}", e.getMessage(), e);
         } finally {
@@ -169,6 +235,18 @@ public class ScheduleTaskJob {
             if (lockValue.equals(current)) {
                 redisTemplate.delete(lockKey);
             }
+        }
+    }
+
+    /**
+     * SSE 通知流心跳：保持连接活跃并清理断开的连接
+     */
+    @Scheduled(fixedRate = 30000)
+    public void streamHeartbeat() {
+        try {
+            streamService.heartbeat();
+        } catch (Exception e) {
+            log.error("[SSE] 心跳异常: {}", e.getMessage());
         }
     }
 

@@ -3,22 +3,27 @@ package com.biaofan.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.biaofan.entity.ScheduleTask;
 import com.biaofan.entity.Sop;
+import com.biaofan.exception.ForbiddenException;
+import com.biaofan.exception.NotFoundException;
 import com.biaofan.mapper.ScheduleTaskMapper;
 import com.biaofan.mapper.SopMapper;
+import com.biaofan.service.SopAccessService;
+import com.biaofan.service.OrganizationService;
 import com.biaofan.service.ScheduleTaskService;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.support.CronExpression;
 import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
-import java.util.Calendar;
-import java.util.Date;
+import java.time.ZonedDateTime;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 定时任务服务实现类
  * 管理SOP的Cron表达式定时调度配置，支持任务的创建、删除、启用/禁用
- * 提供下次触发时间的计算，支持分/时/日/月/周五种Cron字段
+ * 提供下次触发时间的计算，支持标准cron语法
  *
  * @author biaofan
  */
@@ -36,6 +41,8 @@ public class ScheduleTaskServiceImpl implements ScheduleTaskService {
 
     private final ScheduleTaskMapper scheduleTaskMapper;
     private final SopMapper sopMapper;
+    private final SopAccessService sopAccessService;
+    private final OrganizationService organizationService;
 
     /**
      * 获取SOP关联的定时任务
@@ -45,6 +52,7 @@ public class ScheduleTaskServiceImpl implements ScheduleTaskService {
      */
     @Override
     public ScheduleTask getBySopId(Long sopId, Long userId) {
+        if (userId == null) return null;
         return scheduleTaskMapper.selectOne(new LambdaQueryWrapper<ScheduleTask>()
                 .eq(ScheduleTask::getSopId, sopId)
                 .eq(ScheduleTask::getUserId, userId));
@@ -57,7 +65,30 @@ public class ScheduleTaskServiceImpl implements ScheduleTaskService {
      * @param cronExpression Cron表达式
      */
     @Override
-    public void create(Long sopId, Long userId, String cronExpression) {
+    public void create(Long sopId, Long userId, String cronExpression, List<Long> assigneeIds) {
+        // 只有 SOP 的创建者或所在组织的管理员可以配置定时任务
+        Sop sop = sopMapper.selectById(sopId);
+        if (sop == null) throw new NotFoundException("SOP不存在");
+        sopAccessService.assertCanEdit(sop, userId);
+
+        String assigneeIdsJson = null;
+        if (assigneeIds != null && !assigneeIds.isEmpty()) {
+            if (sop.getOrgId() == null) {
+                throw new RuntimeException("个人 SOP 不能指派给他人，请先转移至组织");
+            }
+            List<Long> distinct = assigneeIds.stream().filter(Objects::nonNull).distinct().toList();
+            for (Long assigneeId : distinct) {
+                if (!organizationService.isMember(assigneeId, sop.getOrgId())) {
+                    throw new RuntimeException("指派人 " + assigneeId + " 不是该组织成员");
+                }
+            }
+            try {
+                assigneeIdsJson = new ObjectMapper().writeValueAsString(distinct);
+            } catch (Exception e) {
+                throw new RuntimeException("指派人保存失败");
+            }
+        }
+
         // Validate cron expression before saving
         LocalDateTime nextFireTime = calcNextFireTime(cronExpression);
         if (nextFireTime == null) {
@@ -75,6 +106,7 @@ public class ScheduleTaskServiceImpl implements ScheduleTaskService {
         task.setCronExpression(cronExpression);
         task.setNextFireTime(nextFireTime);
         task.setEnabled(1);
+        task.setAssigneeIds(assigneeIdsJson);
         scheduleTaskMapper.insert(task);
     }
 
@@ -99,7 +131,11 @@ public class ScheduleTaskServiceImpl implements ScheduleTaskService {
     @Override
     public void updateEnabled(Long id, Long userId, Integer enabled) {
         ScheduleTask task = scheduleTaskMapper.selectById(id);
-        if (task == null || !task.getUserId().equals(userId)) return;
+        if (task == null) throw new NotFoundException("定时任务不存在");
+        if (!task.getUserId().equals(userId)) throw new ForbiddenException("无权操作该定时任务");
+        if (enabled == null || (enabled != 0 && enabled != 1)) {
+            throw new RuntimeException("enabled 取值只能为 0 或 1");
+        }
         task.setEnabled(enabled);
         if (enabled == 1) {
             task.setNextFireTime(calcNextFireTime(task.getCronExpression()));
@@ -147,69 +183,26 @@ public class ScheduleTaskServiceImpl implements ScheduleTaskService {
      * @param cronExpression Cron表达式（分 时 日 月 周）
      * @return 下次触发时间
      */
-    private LocalDateTime calcNextFireTime(String cronExpression) {
+    /**
+     * 根据Cron表达式计算下次触发时间
+     * 使用标准 cron 语法，支持星号、?、步长（如每 5 分钟）、区间 a-b、列表 a,b、L、W 等写法。
+     * 表达式为「分 时 日 月 周」五段式（秒位按 0 处理），也兼容六段式。
+     * 周字段取值 1-7 表示周一到周日。
+     *
+     * @param cronExpression Cron表达式
+     * @return 下次触发时间，表达式无效时返回 null
+     */
+    static LocalDateTime calcNextFireTime(String cronExpression) {
+        if (cronExpression == null || cronExpression.isBlank()) return null;
         try {
-            // cron格式: 分 时 日 月 周
-            // 例如: 0 8 * * * = 每天8点
-            // 0 8 ? * 1 = 每周一8点
-            // 0 8 1 * * = 每月1号8点
-            String[] parts = cronExpression.trim().split("\\s+");
-            Calendar cal = Calendar.getInstance();
-            cal.add(Calendar.MINUTE, 1);
-            cal.set(Calendar.SECOND, 0);
-            cal.set(Calendar.MILLISECOND, 0);
-
-            int minute = cal.get(Calendar.MINUTE);
-            int hour = cal.get(Calendar.HOUR_OF_DAY);
-            int dayOfMonth = cal.get(Calendar.DAY_OF_MONTH);
-            int month = cal.get(Calendar.MONTH) + 1;
-            int dayOfWeek = cal.get(Calendar.DAY_OF_WEEK);
-            // Calendar.DAY_OF_WEEK: 1=周日,2=周一...
-            int weekDay = dayOfWeek == 1 ? 7 : dayOfWeek - 1; // 转换为周一=1,周日=7
-
-            // 每分钟检查，最快匹配到下一分钟
-            for (int i = 0; i < 525600; i++) { // 最多查1年
-                boolean match = true;
-                if (!parts[0].equals("*")) {
-                    int cronMin = Integer.parseInt(parts[0]);
-                    if (cronMin != minute) match = false;
-                }
-                if (match && !parts[1].equals("*")) {
-                    int cronHour = Integer.parseInt(parts[1]);
-                    if (cronHour != hour) match = false;
-                }
-                if (match && !parts[2].equals("*") && !parts[2].equals("?")) {
-                    int cronDay = Integer.parseInt(parts[2]);
-                    if (cronDay != dayOfMonth) match = false;
-                }
-                if (match && !parts[3].equals("*")) {
-                    int cronMonth = Integer.parseInt(parts[3]);
-                    if (cronMonth != month) match = false;
-                }
-                if (match && parts.length > 4 && !parts[4].equals("*") && !parts[4].equals("?")) {
-                    int cronDow = Integer.parseInt(parts[4]);
-                    if (cronDow != weekDay) match = false;
-                }
-
-                if (match) {
-                    return LocalDateTime.of(cal.get(Calendar.YEAR),
-                            cal.get(Calendar.MONTH) + 1,
-                            cal.get(Calendar.DAY_OF_MONTH),
-                            cal.get(Calendar.HOUR_OF_DAY),
-                            cal.get(Calendar.MINUTE));
-                }
-                cal.add(Calendar.MINUTE, 1);
-                minute = cal.get(Calendar.MINUTE);
-                hour = cal.get(Calendar.HOUR_OF_DAY);
-                dayOfMonth = cal.get(Calendar.DAY_OF_MONTH);
-                month = cal.get(Calendar.MONTH) + 1;
-                dayOfWeek = cal.get(Calendar.DAY_OF_WEEK);
-                weekDay = dayOfWeek == 1 ? 7 : dayOfWeek - 1;
-            }
-        } catch (Exception e) {
+            String trimmed = cronExpression.trim();
+            // Spring 的 CronExpression 要求六段（含秒位）
+            String expression = trimmed.split("\\s+").length == 5 ? "0 " + trimmed : trimmed;
+            ZonedDateTime next = CronExpression.parse(expression).next(ZonedDateTime.now());
+            return next != null ? next.toLocalDateTime() : null;
+        } catch (IllegalArgumentException e) {
             log.warn("Failed to parse cron expression '{}': {}", cronExpression, e.getMessage());
             return null; // Return null to indicate invalid
         }
-        return null; // No matching fire time found within 1 year
     }
 }

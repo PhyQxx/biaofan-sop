@@ -9,6 +9,8 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+import java.util.List;
+
 /**
  * 定时任务控制器
  * 提供SOP定时任务的创建、查询、启用/停用、删除等功能
@@ -56,7 +58,7 @@ public class ScheduleTaskController {
             @AuthenticationPrincipal Long userId,
             @RequestBody ScheduleTaskRequest req) {
         try {
-            scheduleTaskService.create(req.getSopId(), userId, req.getCronExpression());
+            scheduleTaskService.create(req.getSopId(), userId, req.getCronExpression(), req.getAssigneeIds());
             return Result.ok();
         } catch (Exception e) {
             return Result.fail(400, e.getMessage());
@@ -99,11 +101,15 @@ public class ScheduleTaskController {
     public static class ScheduleTaskRequest {
         private Long sopId;
         private String cronExpression;
+        /** 被指派人（可选）：到点时为每人生成一条待执行任务 */
+        private List<Long> assigneeIds;
 
         public Long getSopId() { return sopId; }
         public void setSopId(Long sopId) { this.sopId = sopId; }
         public String getCronExpression() { return cronExpression; }
         public void setCronExpression(String cronExpression) { this.cronExpression = cronExpression; }
+        public List<Long> getAssigneeIds() { return assigneeIds; }
+        public void setAssigneeIds(List<Long> assigneeIds) { this.assigneeIds = assigneeIds; }
     }
 
     /**

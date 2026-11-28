@@ -1,26 +1,19 @@
 <template>
-  <div class="store-card" :class="[`rarity-${product.owned ? 'owned' : 'available'}`]">
+  <div class="store-card" :class="`rarity-${canRedeem ? 'available' : 'owned'}`">
     <div class="store-icon-wrap">
       <span class="store-icon">{{ product.icon }}</span>
-      <span class="category-badge">{{ categoryLabel }}</span>
     </div>
     <div class="store-name">{{ product.name }}</div>
     <div class="store-price">
       <span class="price-num">{{ product.price }}</span>
       <span class="price-unit">积分</span>
     </div>
-    <div class="store-duration">
-      {{ product.isPermanent ? '永久有效' : product.durationDays ? `${product.durationDays}天` : '' }}
-    </div>
-    <div class="store-stock" v-if="product.stock >= 0">库存 {{ product.stock }}</div>
+    <div class="store-stock" v-if="product.stock === null">不限量</div>
+    <div class="store-stock" v-else>库存 {{ product.stock }}</div>
     <button
       class="store-btn"
-      :class="{
-        'btn-disabled': !canRedeem,
-        'btn-owned': product.owned && !product.equipped,
-        'btn-equipped': product.equipped,
-      }"
-      :disabled="!canRedeem && !product.owned"
+      :class="{ 'btn-disabled': !canRedeem }"
+      :disabled="!canRedeem"
       @click="handleRedeem"
     >
       {{ btnText }}
@@ -33,43 +26,37 @@
 
 /**
  * 积分商城商品卡片
- * - 商品图、名称、所需积分
+ * - 商品图、名称、所需积分、库存
  * - 兑换按钮
  */
 import { computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { StoreProduct } from '@/api/gamification'
-
 const props = defineProps<{
   product: StoreProduct
   userScore: number
 }>()
 const emit = defineEmits<{ redeem: [product: StoreProduct] }>()
 
-const categoryLabel = computed(() => ({
-  title: '称号', avatar_frame: '头像框', background: '背景', emotion: '表情',
-}[props.product.category] || ''))
-
-const canRedeem = computed(() => props.userScore >= props.product.price && !props.product.owned && props.product.stock > 0)
+const canRedeem = computed(() =>
+  props.userScore >= props.product.price && (props.product.stock === null || props.product.stock > 0))
 
 const btnText = computed(() => {
-  if (props.product.equipped) return '已装备 ✓'
-  if (props.product.owned) return '已拥有'
-  if (props.userScore < props.product.price) return '积分不足'
   if (props.product.stock === 0) return '已售罄'
+  if (props.userScore < props.product.price) return '积分不足'
   return '兑换'
 })
 
 function handleRedeem() {
-  if (!canRedeem.value && !props.product.owned) {
-    if (props.userScore < props.product.price) {
+  if (!canRedeem.value) {
+    if (props.product.stock === 0) {
+      ElMessage.warning('该商品已兑完')
+    } else if (props.userScore < props.product.price) {
       ElMessage.warning(`积分不足，还需 ${props.product.price - props.userScore} 积分`)
     }
     return
   }
-  if (!props.product.owned) {
-    emit('redeem', props.product)
-  }
+  emit('redeem', props.product)
 }
 </script>
 

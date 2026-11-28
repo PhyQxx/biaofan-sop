@@ -28,12 +28,45 @@
           <input type="checkbox" v-model="rememberMe" />
           <span>记住我</span>
         </label>
+        <button type="button" class="link-btn" @click="showForgot = true">忘记密码</button>
         <router-link to="/register">注册账号</router-link>
       </div>
 
       <button class="btn-primary" :disabled="loading" @click="handleLogin">
         {{ loading ? '登录中...' : '登录' }}
       </button>
+
+      <!-- 忘记密码对话框 -->
+      <div class="dialog-overlay" v-if="showForgot" @click.self="showForgot = false">
+        <div class="forgot-dialog">
+          <h3>重置密码</h3>
+          <div class="form-group">
+            <label>手机号</label>
+            <input v-model="forgot.phone" class="form-input" placeholder="注册时的手机号" maxlength="11" />
+          </div>
+          <div class="form-group">
+            <label>短信验证码</label>
+            <div class="code-row">
+              <input v-model="forgot.code" class="form-input" placeholder="验证码" maxlength="6" />
+              <button
+                class="btn-code"
+                :disabled="forgotSending || forgotCountdown > 0"
+                @click="sendForgotCode"
+              >
+                {{ forgotCountdown > 0 ? `${forgotCountdown}s` : (forgotSending ? '发送中...' : '获取验证码') }}
+              </button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>新密码（至少 6 位）</label>
+            <input v-model="forgot.newPassword" class="form-input" type="password" placeholder="输入新密码" />
+          </div>
+          <button class="btn-primary full" :disabled="forgotLoading" @click="handleResetPassword">
+            {{ forgotLoading ? '提交中...' : '重置密码' }}
+          </button>
+          <p class="forgot-hint">重置成功后使用新密码登录；未接入短信网关时可在开发环境日志中查看验证码</p>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -47,10 +80,11 @@
  * - 记住我复选框
  * - 登录成功后跳转到首页
  */
-import { ref, reactive } from 'vue'
+import { ref, reactive, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
+import { sendSmsCode, resetPassword } from '@/api/auth'
 
 const router = useRouter()
 const route = useRoute()
@@ -59,6 +93,71 @@ const loading = ref(false)
 const rememberMe = ref(false)
 
 const form = reactive({ phone: '', password: '' })
+
+// ---------- 忘记密码（4.6） ----------
+const showForgot = ref(false)
+const forgotLoading = ref(false)
+const forgotSending = ref(false)
+const forgotCountdown = ref(0)
+let forgotTimer: ReturnType<typeof setInterval> | null = null
+const forgot = reactive({ phone: '', code: '', newPassword: '' })
+
+const isValidPhone = (phone: string) => /^1[3-9]\d{9}$/.test(phone)
+
+async function sendForgotCode() {
+  if (!isValidPhone(forgot.phone)) {
+    ElMessage.warning('请输入正确的手机号')
+    return
+  }
+  forgotSending.value = true
+  try {
+    const res = await sendSmsCode(forgot.phone)
+    if (res.code === 200) {
+      ElMessage.success('验证码已发送')
+      forgotCountdown.value = 60
+      if (forgotTimer) clearInterval(forgotTimer)
+      forgotTimer = setInterval(() => {
+        forgotCountdown.value -= 1
+        if (forgotCountdown.value <= 0 && forgotTimer) {
+          clearInterval(forgotTimer)
+          forgotTimer = null
+        }
+      }, 1000)
+    } else {
+      ElMessage.error(res.message || '发送失败')
+    }
+  } catch (e: unknown) {
+    ElMessage.error(e instanceof Error ? e.message : '发送失败')
+  } finally {
+    forgotSending.value = false
+  }
+}
+
+async function handleResetPassword() {
+  if (!isValidPhone(forgot.phone)) return ElMessage.warning('请输入正确的手机号')
+  if (!forgot.code.trim()) return ElMessage.warning('请输入验证码')
+  if (forgot.newPassword.length < 6) return ElMessage.warning('新密码至少 6 位')
+  forgotLoading.value = true
+  try {
+    const res = await resetPassword(forgot.phone, forgot.code, forgot.newPassword)
+    if (res.code === 200) {
+      ElMessage.success('密码已重置，请使用新密码登录')
+      form.phone = forgot.phone
+      form.password = ''
+      showForgot.value = false
+    } else {
+      ElMessage.error(res.message || '重置失败')
+    }
+  } catch (e: unknown) {
+    ElMessage.error(e instanceof Error ? e.message : '重置失败')
+  } finally {
+    forgotLoading.value = false
+  }
+}
+
+onUnmounted(() => {
+  if (forgotTimer) clearInterval(forgotTimer)
+})
 
 const handleLogin = async () => {
   if (!form.phone || !form.password) {
@@ -155,4 +254,17 @@ const handleLogin = async () => {
 .btn-primary:hover { background: #7994FF; }
 .btn-primary:active { background: #4A6BEE; }
 .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+
+.link-btn { background: none; border: none; color: var(--color-primary, #5B7FFF); font-size: 13px; cursor: pointer; padding: 0; }
+
+/* 忘记密码对话框 */
+.dialog-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.4); display: flex; align-items: center; justify-content: center; z-index: 300; }
+.forgot-dialog { width: 360px; background: #fff; border-radius: 12px; padding: 24px; }
+.forgot-dialog h3 { margin: 0 0 16px; font-size: 17px; color: #333; }
+.code-row { display: flex; gap: 8px; }
+.code-row .form-input { flex: 1; }
+.btn-code { flex-shrink: 0; padding: 0 14px; border: 1.5px solid var(--color-primary, #5B7FFF); background: #fff; color: var(--color-primary, #5B7FFF); border-radius: 8px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.btn-code:disabled { opacity: 0.6; cursor: default; }
+.btn-primary.full { width: 100%; }
+.forgot-hint { margin: 12px 0 0; font-size: 12px; color: #999; line-height: 1.6; }
 </style>

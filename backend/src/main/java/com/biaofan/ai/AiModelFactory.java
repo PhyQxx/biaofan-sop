@@ -42,4 +42,13 @@ public class AiModelFactory {
         AiModel model = getModel(config.getModelType());
         return model.chat(messages, config);
     }
+
+    /**
+     * 流式对话（快捷方法，4.5）
+     */
+    public AiResult chatStream(List<Map<String, String>> messages, AiModelConfig config,
+                               java.util.function.Consumer<String> onDelta) {
+        AiModel model = getModel(config.getModelType());
+        return model.chatStream(messages, config, onDelta);
+    }
 }

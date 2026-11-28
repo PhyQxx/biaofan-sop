@@ -14,24 +14,24 @@
         <div class="modal-divider"></div>
         <div class="modal-section">
           <div class="modal-label">获得条件</div>
-          <div class="modal-value">{{ badge.condition }}</div>
+          <div class="modal-value">{{ badge.condition || badge.description }}</div>
         </div>
         <div class="modal-section">
           <div class="modal-label">条件说明</div>
           <div class="modal-value">{{ badge.description }}</div>
         </div>
-        <div class="modal-section" v-if="badge.unlockedAt">
-          <div class="modal-label">获得时间</div>
-          <div class="modal-value">{{ badge.unlockedAt }}</div>
-        </div>
         <div class="modal-section">
+          <div class="modal-label">状态</div>
+          <div class="modal-value">{{ badge.unlocked ? '已解锁' : '尚未解锁' }}</div>
+        </div>
+        <div class="modal-section" v-if="badge.rewardExp || badge.rewardScore">
           <div class="modal-label">奖励</div>
           <div class="modal-rewards">
-            <span class="reward-chip">+{{ badge.rewardExp }} EXP</span>
-            <span class="reward-chip reward-score">+{{ badge.rewardScore }} 积分</span>
+            <span class="reward-chip" v-if="badge.rewardExp">+{{ badge.rewardExp }} EXP</span>
+            <span class="reward-chip reward-score" v-if="badge.rewardScore">+{{ badge.rewardScore }} 积分</span>
           </div>
         </div>
-        <div class="modal-section" v-if="!badge.unlockedAt && badge.progress !== undefined">
+        <div class="modal-section" v-if="!badge.unlocked && badge.progress !== undefined">
           <div class="modal-label">当前进度</div>
           <div class="progress-bar-wrap">
             <div class="progress-bar">
@@ -41,7 +41,7 @@
           </div>
           <p class="progress-hint">再完成 {{ (badge.target || 0) - (badge.progress || 0) }} 个即可解锁</p>
         </div>
-        <div class="modal-tip" v-if="badge.unlockedAt">
+        <div class="modal-tip" v-if="badge.unlocked">
           💡 继续保持，你已经超过了大多数用户！
         </div>
         <div class="modal-tip" v-else>

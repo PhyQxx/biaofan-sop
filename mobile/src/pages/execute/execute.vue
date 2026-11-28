@@ -1,135 +1,157 @@
 <template>
   <view class="container">
-    <!-- SOP 详情头部 -->
-    <view class="sop-header">
-      <view class="title-row">
-        <text class="title">{{ executionDetail.sopTitle || executionDetail.templateName }}</text>
-        <text class="status-tag" :class="getStatusTagClass(executionDetail.status)">
-          {{ getStatusText(executionDetail.status) }}
-        </text>
-      </view>
-      <view class="info-row">
-        <text class="info-item">📅 {{ formatDateTime(executionDetail.deadline, 'MM-DD HH:mm') }} 截止</text>
-      </view>
-      <view class="progress-row">
-        <text class="progress-label">执行进度</text>
-        <view class="progress-bar">
-          <view class="progress-fill" :style="{ width: progressPercent + '%' }"></view>
-        </view>
-        <text class="progress-text">{{ executionDetail.currentStep || 0 }} / {{ executionDetail.totalSteps || executionDetail.steps?.length }}</text>
-      </view>
+    <!-- 加载中 -->
+    <view v-if="loading" class="loading-state">
+      <text>加载中...</text>
     </view>
 
-    <!-- 步骤列表 -->
-    <view class="steps-section">
-      <view
-        v-for="(step, index) in executionDetail.steps"
-        :key="step.id || index"
-        class="step-item"
-        :class="{
-          'step-completed': step.status === 'completed',
-          'step-current': step.index === currentStepIndex,
-          'step-overdue': step.index < currentStepIndex && step.status !== 'completed'
-        }"
-      >
-        <!-- 步骤节点 -->
-        <view class="step-node">
-          <view class="node-circle">
-            <text v-if="step.status === 'completed'" class="node-check">✓</text>
-            <text v-else>{{ step.index }}</text>
-          </view>
-          <view class="node-line" v-if="index < executionDetail.steps.length - 1"></view>
+    <template v-else>
+      <!-- 任务头部 -->
+      <view class="sop-header">
+        <view class="title-row">
+          <text class="title">{{ detail.sopTitle || 'SOP' }}</text>
+          <text class="status-tag" :class="getStatusTagClass(detail.status)">
+            {{ statusText(detail.status) }}
+          </text>
         </view>
-
-        <!-- 步骤内容 -->
-        <view class="step-content">
-          <view class="step-header">
-            <text class="step-title">{{ step.title }}</text>
-            <text class="step-time" v-if="step.completedAt">
-              {{ formatDateTime(step.completedAt, 'HH:mm') }}
-            </text>
+        <view class="info-row" v-if="deadlineText">
+          <text class="info-item">📅 {{ deadlineText }} 截止</text>
+        </view>
+        <view class="progress-row">
+          <text class="progress-label">执行进度</text>
+          <view class="progress-bar">
+            <view class="progress-fill" :style="{ width: progressPercent + '%' }"></view>
           </view>
-          <view class="step-desc" v-if="step.description">{{ step.description }}</view>
+          <text class="progress-text">{{ doneCount }} / {{ detail.steps.length }}</text>
+        </view>
+        <view class="abnormal-banner" v-if="detail.status === 'abnormal'">
+          <text>⚠️ 该任务已上报异常，处理完成前暂不能继续打卡</text>
+        </view>
+        <view class="abnormal-banner" v-if="detail.status === 'overdue'">
+          <text>⏰ 该任务已逾期</text>
+          <button v-if="kind === 'instance'" class="resume-btn" @click="resumeTask">申请补做</button>
+          <text v-else>，暂不能继续打卡</text>
+        </view>
+      </view>
 
-          <!-- 打卡操作 -->
-          <view class="step-action" v-if="step.index === currentStepIndex && executionDetail.status !== 'completed'">
-            <view class="action-card">
-              <view class="action-title">📸 打卡备注（可选）</view>
-              <textarea
-                class="note-input"
-                v-model="stepNote"
-                placeholder="可输入执行说明或备注..."
-                maxlength="200"
-              />
+      <!-- 步骤列表 -->
+      <view class="steps-section">
+        <view
+          v-for="(step, index) in detail.steps"
+          :key="step.index"
+          class="step-item"
+          :class="{
+            'step-completed': step.status === 'completed',
+            'step-current': step.index === currentStepIndex && canCheckIn
+          }"
+        >
+          <!-- 步骤节点 -->
+          <view class="step-node">
+            <view class="node-circle">
+              <text v-if="step.status === 'completed'" class="node-check">✓</text>
+              <text v-else>{{ step.index }}</text>
+            </view>
+            <view class="node-line" v-if="index < detail.steps.length - 1"></view>
+          </view>
 
-              <!-- 拍照上传 -->
-              <view class="photo-row">
-                <view
-                  v-for="(photo, pIndex) in stepPhotos[step.index]"
-                  :key="pIndex"
-                  class="photo-item"
+          <!-- 步骤内容 -->
+          <view class="step-content">
+            <view class="step-header">
+              <text class="step-title">{{ step.title }}</text>
+              <text class="step-time" v-if="step.completedAt">
+                {{ formatDateTime(step.completedAt, 'HH:mm') }}
+              </text>
+            </view>
+            <view class="step-desc" v-if="step.description">{{ step.description }}</view>
+
+            <!-- 检查项（供执行时对照） -->
+            <view class="check-list" v-if="step.checkItems && step.checkItems.length">
+              <text class="check-item" v-for="(ci, ciIndex) in step.checkItems" :key="ciIndex">
+                ☐ {{ checkLabel(ci) }}
+              </text>
+            </view>
+
+            <!-- 当前步骤的打卡操作 -->
+            <view class="step-action" v-if="step.index === currentStepIndex && canCheckIn">
+              <view class="action-card">
+                <view class="action-title">📸 打卡备注（可选）</view>
+                <textarea
+                  class="note-input"
+                  v-model="stepNote"
+                  placeholder="可输入执行说明或备注..."
+                  maxlength="200"
+                />
+
+                <!-- 拍照：每步一张，与后端存储模型一致 -->
+                <view class="photo-row">
+                  <view v-if="stepPhoto" class="photo-item">
+                    <image :src="stepPhoto" mode="aspectFill" class="photo-img" @click="previewPhoto(stepPhoto)"></image>
+                    <view class="photo-del" @click="stepPhoto = ''">×</view>
+                  </view>
+                  <view class="photo-add" @click="takePhoto" v-else>
+                    <text class="add-icon">+</text>
+                    <text class="add-text">拍照</text>
+                  </view>
+                </view>
+
+                <button
+                  class="checkin-btn"
+                  :disabled="checkingIn"
+                  @click="handleCheckIn(step)"
                 >
-                  <image :src="photo" mode="aspectFill" class="photo-img"></image>
-                  <view class="photo-del" @click="removePhoto(step.index, pIndex)">×</view>
-                </view>
-                <view class="photo-add" @click="takePhoto(step.index)" v-if="stepPhotos[step.index]?.length < 3">
-                  <text class="add-icon">+</text>
-                  <text class="add-text">拍照</text>
-                </view>
+                  {{ checkingIn ? '打卡中...' : '确认打卡' }}
+                </button>
               </view>
 
-              <!-- 打卡按钮 -->
-              <button
-                class="checkin-btn"
-                :disabled="checkingIn"
-                @click="handleCheckIn(step)"
-              >
-                {{ checkingIn ? '打卡中...' : '确认打卡' }}
+              <!-- 异常上报按钮 -->
+              <button class="exception-btn" @click="openException(step)">
+                ⚠️ 上报异常
               </button>
             </view>
 
-            <!-- 异常上报按钮 -->
-            <button class="exception-btn" @click="showExceptionModal(step)">
-              ⚠️ 上报异常
-            </button>
-          </view>
-
-          <!-- 已完成标记 -->
-          <view class="completed-tip" v-if="step.status === 'completed'">
-            <text>✅ 已完成</text>
-            <text v-if="step.note" class="step-note">备注：{{ step.note }}</text>
+            <!-- 已完成标记 -->
+            <view class="completed-tip" v-if="step.status === 'completed'">
+              <text>✅ 已完成</text>
+              <text v-if="step.note" class="step-note">备注：{{ step.note }}</text>
+              <image
+                v-if="step.imageUrl"
+                :src="step.imageUrl"
+                mode="aspectFill"
+                class="step-photo"
+                @click="previewPhoto(step.imageUrl)"
+              ></image>
+            </view>
+            <view class="completed-tip pending-sync" v-else-if="step.status === 'pending_sync'">
+              <text>📤 已离线打卡，网络恢复后自动同步</text>
+            </view>
           </view>
         </view>
-      </view>
-    </view>
 
-    <!-- 完成执行按钮 -->
-    <view class="finish-section" v-if="canFinish">
-      <button class="finish-btn" @click="handleFinish">完成执行</button>
-    </view>
+        <view v-if="detail.steps.length === 0" class="empty-steps">
+          <text>该 SOP 没有步骤</text>
+        </view>
+      </view>
+    </template>
 
     <!-- 异常上报弹窗 -->
     <view class="modal-mask" v-if="showException" @click="showException = false">
       <view class="modal-content" @click.stop>
         <view class="modal-title">上报异常</view>
         <view class="modal-body">
+          <view class="modal-step" v-if="exceptionStepIndex">异常发生在第 {{ exceptionStepIndex }} 步</view>
           <textarea
             class="exception-input"
             v-model="exceptionDesc"
             placeholder="请详细描述异常情况..."
             maxlength="500"
           />
-
+          <view class="action-title">📸 现场照片（最多 3 张，可选）</view>
           <view class="photo-row">
-            <view
-              v-for="(photo, pIndex) in exceptionPhotos"
-              :key="pIndex"
-              class="photo-item"
-            >
-              <image :src="photo" mode="aspectFill" class="photo-img"></image>
+            <view v-for="(photo, pIndex) in exceptionPhotos" :key="pIndex" class="photo-item">
+              <image :src="photo" mode="aspectFill" class="photo-img" @click="previewPhoto(photo)"></image>
               <view class="photo-del" @click="exceptionPhotos.splice(pIndex, 1)">×</view>
             </view>
-            <view class="photo-add" @click="takeExceptionPhoto" v-if="exceptionPhotos.length < 5">
+            <view class="photo-add" @click="takeExceptionPhotos" v-if="exceptionPhotos.length < 3">
               <text class="add-icon">+</text>
               <text class="add-text">拍照</text>
             </view>
@@ -137,7 +159,9 @@
         </view>
         <view class="modal-footer">
           <button class="cancel-btn" @click="showException = false">取消</button>
-          <button class="submit-btn" @click="submitException">提交</button>
+          <button class="submit-btn" :disabled="submittingException" @click="submitException">
+            {{ submittingException ? '提交中...' : '提交' }}
+          </button>
         </view>
       </view>
     </view>
@@ -149,186 +173,270 @@
 
 /**
  * 移动端执行详情页
- * - 支持两种模式：executionId（旧版执行单）/ instanceId（周期实例）
- * - 步骤打卡：拍照 + 备注，支持离线草稿
- * - 异常上报：拍照 + 描述
- * - 完成执行：所有步骤完成后显示完成按钮
+ * 支持两类任务：
+ * - executionId：执行单（派发的任务、自己发起的单次执行）
+ * - instanceId：周期实例
+ * 步骤按顺序打卡：备注 + 一张照片，支持离线暂存、联网后按步骤补打卡
+ * 异常上报：关联到当前任务对应的执行单
  */
-import api from '../../api'
-import { useAuthStore } from '../../store/auth'
+import api, { resolveFileUrl } from '../../api'
 import { useDraftStore } from '../../store/draft'
 import {
   formatDateTime,
-  getStatusText,
   getStatusTagClass,
-  isOverdue,
   checkNetwork
 } from '../../common/utils'
+
+const STATUS_TEXT = {
+  pending: '待开始',
+  in_progress: '进行中',
+  completed: '已完成',
+  overdue: '已逾期',
+  abnormal: '异常处理中',
+  cancelled: '已终止'
+}
+
+/** 判断是否为后端返回的业务错误（此时 request 已弹出提示，且不应保存为离线草稿） */
+function isBusinessError(e) {
+  return !!e && typeof e === 'object' && e.code !== undefined && e.code !== 200 && e.statusCode === undefined
+}
 
 export default {
   data() {
     return {
-      executionId: null,
-      instanceId: null,
+      kind: 'instance',            // instance | execution
+      targetId: null,              // 实例 ID 或执行单 ID
+      executionId: null,           // 当前任务对应的执行单
       sopId: null,
-      isInstanceMode: false,
-      executionDetail: {
-        steps: []
-      },
+      detail: { steps: [], status: '', currentStep: 1, deadline: null, sopTitle: '' },
       currentStepIndex: 1,
       stepNote: '',
-      stepPhotos: {},
+      stepPhoto: '',
       checkingIn: false,
-      activating: false, // 防重入锁
+      activating: false,
+      loading: true,
+      loadedOnce: false,
       showException: false,
-      exceptionStep: null,
+      exceptionStepIndex: null,
       exceptionDesc: '',
-      exceptionPhotos: []
+      exceptionPhotos: [],
+      submittingException: false
     }
   },
 
   computed: {
-    progressPercent() {
-      if (!this.executionDetail.totalSteps && !this.executionDetail.steps?.length) return 0
-      const total = this.executionDetail.totalSteps || this.executionDetail.steps.length
-      return Math.round((this.currentStepIndex / total) * 100)
+    doneCount() {
+      return this.detail.steps.filter(s => s.status === 'completed').length
     },
-    canFinish() {
-      if (this.executionDetail.status === 'completed') return false
-      return this.executionDetail.steps?.every(s => s.status === 'completed')
+    progressPercent() {
+      if (!this.detail.steps.length) return 0
+      return Math.round((this.doneCount / this.detail.steps.length) * 100)
+    },
+    canCheckIn() {
+      return this.detail.status === 'in_progress'
+    },
+    deadlineText() {
+      const d = this.detail.deadline
+      return d ? formatDateTime(d, 'MM-DD HH:mm') : ''
     }
   },
 
   onLoad(options) {
-      if (options.instanceId) {
-        this.instanceId = parseInt(options.instanceId)
-        this.sopId = options.sopId ? parseInt(options.sopId) : null
-        this.isInstanceMode = true
-        /*
-         * [安全注意 - Issue 36] instanceId 和 sopId 通过 URL 参数传递。
-         * 风险：这些 URL 可以被书签保存或分享，敏感 ID 暴露在地址栏。
-         * 当前缓解：UniApp 不支持 noHistory 标记，无法阻止页面被收藏。
-         * 完整修复方案：需要后端提供一次性执行令牌（one-time execution token），
-         * 每次执行访问使用唯一令牌而非真实业务 ID，当前为已知架构限制。
-         */
-        this.loadInstanceDetail()
-      } else if (options.id) {
-        this.executionId = parseInt(options.id)
-        this.loadDetail()
-      }
-    },
+    if (options.executionId) {
+      this.kind = 'execution'
+      this.targetId = parseInt(options.executionId)
+      this.loadTask()
+    } else if (options.instanceId) {
+      this.kind = 'instance'
+      this.targetId = parseInt(options.instanceId)
+      this.sopId = options.sopId ? parseInt(options.sopId) : null
+      this.loadTask()
+    } else {
+      this.loading = false
+      uni.showToast({ title: '缺少任务参数', icon: 'none' })
+    }
+  },
+
+  onShow() {
+    // 从草稿页同步回来后刷新步骤状态
+    if (this.loadedOnce) this.loadTask(true)
+  },
 
   methods: {
-    async loadDetail() {
-      uni.showLoading({ title: '加载中...' })
+    statusText(status) {
+      return STATUS_TEXT[status] || status || '-'
+    },
+
+    /**
+     * 加载任务：silent 为 true 时不显示整页加载态（用于刷新）
+     */
+    async loadTask(silent) {
+      if (!silent) this.loading = true
       try {
-        const res = await api.execution.getSteps(this.executionId)
-        this.executionDetail = res.data || res
-
-        const pendingStep = this.executionDetail.steps?.find(s => s.status === 'pending')
-        this.currentStepIndex = pendingStep?.index || this.executionDetail.steps?.length || 1
-
-        this.stepPhotos = {}
-        this.executionDetail.steps?.forEach(s => {
-          this.stepPhotos[s.index] = []
-        })
-
-        if (this.executionDetail.status === 'pending') {
-          this.confirmStartExecution()
+        if (this.kind === 'execution') {
+          await this.loadExecution()
+        } else {
+          await this.loadInstance()
+        }
+        if (this.detail.status === 'pending') {
+          await this.activate()
         }
       } catch (e) {
-        console.error('加载执行详情失败:', e)
-        uni.showToast({ title: '加载失败', icon: 'none' })
+        if (!silent) uni.showToast({ title: '加载失败', icon: 'none' })
       } finally {
-        uni.hideLoading()
+        this.loading = false
+        this.loadedOnce = true
       }
     },
 
-    async loadInstanceDetail() {
-      uni.showLoading({ title: '加载中...' })
+    async loadExecution() {
+      const res = await api.execution.detail(this.targetId)
+      const data = res.data || {}
+      const execution = data.execution || {}
+      const sop = data.sop
+      this.executionId = execution.id || this.targetId
+      this.sopId = execution.sopId || (sop && sop.id)
+      this.detail = {
+        status: execution.status || 'pending',
+        currentStep: execution.currentStep || 1,
+        deadline: execution.deadline,
+        sopTitle: sop ? sop.title : '',
+        steps: this.parseSteps(sop && sop.content)
+      }
+      this.applyRecords(data.records || [])
+    },
+
+    async loadInstance() {
+      const res = await api.instance.detail(this.targetId)
+      const data = res.data || {}
+      const inst = data.instance || {}
+      const sop = data.sop
+      this.executionId = data.executionId || null
+      this.sopId = (sop && sop.id) || this.sopId || inst.sopId
+      this.detail = {
+        status: inst.status || 'pending',
+        currentStep: inst.currentStep || 1,
+        deadline: inst.periodEnd,
+        sopTitle: sop ? sop.title : '',
+        steps: this.parseSteps(sop && sop.content)
+      }
+      this.applyRecords(data.records || [])
+    },
+
+    parseSteps(content) {
+      if (!content || content === 'null' || content === 'undefined') return []
       try {
-        const instRes = await api.instance.detail(this.instanceId)
-        const instData = instRes.data?.instance || instRes.data
-        this.executionDetail = { steps: [], sopTitle: '' }
-
-        // 使用 sopId 字段（优先）或 instanceId 对应的 sopId
-        const effectiveSopId = this.sopId || instData.sopId
-        if (!effectiveSopId) {
-          uni.showToast({ title: '缺少 SOP 信息', icon: 'none' })
-          return
-        }
-
-        // pending 状态时激活，加防重入锁
-        if (instData.status === 'pending' && !this.activating) {
-          this.activating = true
-          try {
-            await api.instance.activate(this.instanceId)
-            instData.status = 'in_progress'
-            instData.currentStep = 1
-          } catch (e) {
-            console.error('激活失败:', e)
-          } finally {
-            this.activating = false
-          }
-        }
-
-        this.currentStepIndex = instData.currentStep || 1
-
-        const sopRes = await api.sop.detail(effectiveSopId)
-        if (sopRes.code === 200 && sopRes.data) {
-          this.executionDetail.sopTitle = sopRes.data.title
-          let steps = []
-          try {
-            const raw = sopRes.data.content
-            steps = (raw && raw !== 'null') ? JSON.parse(raw) : []
-          } catch (e) { console.warn('SOP content parse failed:', e) }
-          // 优先使用后端返回的步骤状态；若步骤本身没有 status 字段，
-          // 再按 currentStepIndex 推算（兼容旧数据）
-          const stepStatusFromBackend = instData.stepStatuses || {}
-          this.executionDetail.steps = steps.map((s, i) => {
-            const stepIndex = i + 1
-            const backendStatus = stepStatusFromBackend[stepIndex]
-            return {
-              ...s,
-              index: stepIndex,
-              status: backendStatus || (stepIndex < this.currentStepIndex ? 'completed' : 'pending')
-            }
-          })
-          this.executionDetail.totalSteps = steps.length
-        }
-
-        this.stepPhotos = {}
-        this.executionDetail.steps?.forEach(s => {
-          this.stepPhotos[s.index] = []
-        })
+        const raw = JSON.parse(content)
+        if (!Array.isArray(raw)) return []
+        return raw.map((s, i) => ({
+          index: i + 1,
+          title: s.title || `步骤 ${i + 1}`,
+          description: s.description || '',
+          // 兼容字符串与对象两种检查项格式
+          checkItems: Array.isArray(s.checkItems) ? s.checkItems : [],
+          status: 'pending',
+          note: '',
+          imageUrl: '',
+          completedAt: null
+        }))
       } catch (e) {
-        console.error('加载实例详情失败:', e)
-        uni.showToast({ title: '加载失败', icon: 'none' })
-      } finally {
-        uni.hideLoading()
+        console.warn('SOP content parse failed:', e)
+        return []
       }
     },
 
-    async startExecution() {
-      try {
-        await api.execution.start(this.executionId)
-        this.executionDetail.status = 'in_progress'
-      } catch (e) {
-        console.error('开始执行失败:', e)
-        uni.showToast({ title: '开始执行失败', icon: 'none' })
-      }
+    checkLabel(ci) {
+      if (ci === null || ci === undefined) return ''
+      return typeof ci === 'object' ? (ci.label || ci.text || ci.name || '') : String(ci)
     },
 
-    confirmStartExecution() {
-      uni.showModal({
-        title: '开始执行',
-        content: '确认开始执行此SOP？',
-        success: async (res) => {
-          if (res.confirm) {
-            await this.startExecution()
-          }
+    /**
+     * 用服务端的步骤记录标记已完成步骤，并计算当前步骤
+     */
+    applyRecords(records) {
+      const recordMap = {}
+      records.forEach(r => { recordMap[r.stepIndex] = r })
+
+      this.detail.steps = this.detail.steps.map(s => {
+        const r = recordMap[s.index]
+        if (r) {
+          s.status = 'completed'
+          s.note = r.notes || ''
+          s.imageUrl = resolveFileUrl(r.imageUrl)
+          s.completedAt = r.completedAt
         }
+        return s
       })
+
+      // 本机还有未同步的离线打卡
+      const draftStore = useDraftStore()
+      draftStore.drafts
+        .filter(d => !d.synced && this.isDraftOfTask(d))
+        .forEach(d => {
+          const s = this.detail.steps.find(x => x.index === d.stepIndex)
+          if (s && s.status !== 'completed') s.status = 'pending_sync'
+        })
+
+      if (this.canCheckIn) {
+        const total = this.detail.steps.length
+        this.currentStepIndex = Math.min(Math.max(1, this.detail.currentStep || 1), Math.max(total, 1))
+      } else {
+        this.currentStepIndex = 0
+      }
+    },
+
+    async activate() {
+      if (this.activating) return
+      this.activating = true
+      try {
+        if (this.kind === 'instance') {
+          await api.instance.activate(this.targetId)
+          // 激活后才有对应的执行单，异常上报与离线补打卡都依赖它
+          const again = await api.instance.detail(this.targetId)
+          this.executionId = (again.data && again.data.executionId) || this.executionId
+        } else {
+          await api.execution.activate(this.targetId)
+        }
+        this.detail.status = 'in_progress'
+        this.detail.currentStep = 1
+        this.applyRecords([])
+      } catch (e) {
+        console.error('激活失败:', e)
+      } finally {
+        this.activating = false
+      }
+    },
+
+    completeStep(stepIndex, payload) {
+      if (this.kind === 'instance') {
+        return api.instance.completeStep(this.targetId, stepIndex, payload)
+      }
+      return api.execution.completeStep(this.targetId, stepIndex, payload)
+    },
+
+    async takePhoto() {
+      try {
+        const paths = await api.upload.chooseImages(1)
+        if (paths.length) this.stepPhoto = paths[0]
+      } catch (e) {
+        uni.showToast({ title: '拍照失败', icon: 'none' })
+      }
+    },
+
+    previewPhoto(url) {
+      if (url) uni.previewImage({ urls: [url] })
+    },
+
+    /** 上传当前步骤的照片，返回服务端地址；未拍照返回空串 */
+    async uploadStepPhoto() {
+      if (!this.stepPhoto) return ''
+      const res = await api.upload.image(this.stepPhoto)
+      return (res.data && res.data.url) || ''
+    },
+
+    isDraftOfTask(d) {
+      if (this.executionId && String(d.executionId || '') === String(this.executionId)) return true
+      return d.kind === this.kind && String(d.targetId) === String(this.targetId)
     },
 
     async handleCheckIn(step) {
@@ -339,206 +447,165 @@ export default {
       if (!isOnline) {
         uni.showModal({
           title: '当前离线',
-          content: '当前网络不可用，数据将在网络恢复后自动同步。确认离线打卡？',
+          content: '当前网络不可用，这条打卡会先保存在本机，网络恢复后自动同步。确认离线打卡？',
           confirmText: '确认离线',
           cancelText: '取消',
           success: (res) => {
             if (res.confirm) {
-              this.saveOfflineAndContinue(step)
-            } else {
-              this.checkingIn = false
+              this.saveOffline(step)
             }
+            this.checkingIn = false
+          },
+          fail: () => {
+            this.checkingIn = false
           }
         })
         return
       }
 
       try {
-        if (this.isInstanceMode) {
-          await api.instance.completeStep(this.instanceId, step.index, {
-            notes: this.stepNote
-          })
-        } else {
-          // 上传所有照片，而非仅第一张
-          let photoUrls = []
-          const photos = this.stepPhotos[step.index] || []
-          for (const photo of photos) {
-            try {
-              const uploadRes = await api.upload.image(photo)
-              if (uploadRes.data?.url) {
-                photoUrls.push(uploadRes.data.url)
-              }
-            } catch (e) {
-              console.error('照片上传失败:', e)
-            }
-          }
-          await api.execution.completeStep(this.executionId, step.id || step.index, {
-            note: this.stepNote,
-            photoUrl: photoUrls.join(','),
-            photoUrls: photoUrls
-          })
-        }
-        uni.showToast({ title: '打卡成功', icon: 'success' })
-
-        // 更新本地状态：在线成功标completed
-        step.status = 'completed'
-        step.completedAt = new Date().toISOString()
-        step.note = this.stepNote
-
-        // 清理当前步骤数据
-        this.stepNote = ''
-        this.stepPhotos[step.index] = []
-
-        // 更新当前步骤索引
-        const nextStep = this.executionDetail.steps?.find(s => s.status === 'pending')
-        this.currentStepIndex = nextStep?.index || this.executionDetail.steps?.length + 1
-
-      } catch (e) {
-        console.error('打卡失败:', e)
-        // 在线打卡失败，保存草稿并标记为pending_sync
+        // 步骤必须按顺序完成：先把本机未同步的离线打卡补上
         const draftStore = useDraftStore()
-        draftStore.addDraft(
-          this.executionId,
-          step.index,
-          this.stepPhotos[step.index]?.[0] || '',
-          this.stepNote
-        )
-        step.status = 'pending_sync'
+        if (draftStore.drafts.some(d => !d.synced && this.isDraftOfTask(d))) {
+          await draftStore.syncAll()
+          await this.loadTask(true)
+          if (draftStore.drafts.some(d => !d.synced && this.isDraftOfTask(d))) {
+            uni.showToast({ title: '有离线打卡尚未同步，请先到"我的-待同步草稿"处理', icon: 'none', duration: 3000 })
+            return
+          }
+        }
+
+        const imageUrl = await this.uploadStepPhoto()
+        await this.completeStep(step.index, { notes: this.stepNote, imageUrl })
+
+        step.status = 'completed'
         step.note = this.stepNote
-        uni.showToast({ title: '打卡失败，已保存草稿', icon: 'none' })
+        step.imageUrl = this.stepPhoto
+        this.afterCheckIn(step, '打卡成功')
+      } catch (e) {
+        if (isBusinessError(e)) {
+          // 业务拒绝（如未按顺序）：request 已提示，刷新以服务端状态为准
+          await this.loadTask(true)
+        } else {
+          // 网络或上传失败：保存为草稿，避免数据丢失
+          this.saveOffline(step)
+        }
       } finally {
         this.checkingIn = false
       }
     },
 
-    saveOfflineAndContinue(step) {
-      // 离线：保存到本地草稿
+    saveOffline(step) {
       const draftStore = useDraftStore()
-      draftStore.addDraft(
-        this.executionId,
-        step.index,
-        this.stepPhotos[step.index]?.[0] || '',
-        this.stepNote
-      )
-      uni.showToast({ title: '已保存草稿，网络恢复后自动同步', icon: 'success' })
-
-      // 更新本地状态：离线标pending_sync
+      draftStore.addDraft({
+        kind: this.kind,
+        id: this.targetId,
+        executionId: this.executionId,
+        stepIndex: step.index,
+        photoLocalPath: this.stepPhoto || '',
+        note: this.stepNote
+      })
       step.status = 'pending_sync'
-      step.completedAt = null
-      step.note = this.stepNote
+      this.afterCheckIn(step, '已保存草稿，网络恢复后自动同步')
+    },
 
-      // 清理当前步骤数据
+    /** 打卡成功后的本地状态更新 */
+    afterCheckIn(step, message) {
+      const serverDone = this.detail.steps.every(s => s.status === 'completed')
+      const allDone = serverDone || this.detail.steps.every(s => s.status !== 'pending')
+      if (serverDone) {
+        this.detail.status = 'completed'
+      }
       this.stepNote = ''
-      this.stepPhotos[step.index] = []
-
-      // 更新当前步骤索引
-      const nextStep = this.executionDetail.steps?.find(s => s.status === 'pending')
-      this.currentStepIndex = nextStep?.index || this.executionDetail.steps?.length + 1
-
-      this.checkingIn = false
-    },
-
-    async handleFinish() {
-      if (!this.canFinish) return
-
-      uni.showModal({
-        title: '确认完成',
-        content: '确认已完成所有步骤？',
-        success: async (res) => {
-          if (res.confirm) {
-            try {
-              uni.showLoading({ title: '提交中...' })
-              await (this.isInstanceMode ? api.instance.finish(this.instanceId) : api.execution.finish(this.executionId))
-              uni.showToast({ title: '执行完成', icon: 'success' })
-              setTimeout(() => {
-                uni.navigateBack()
-              }, 1500)
-            } catch (e) {
-              uni.showToast({ title: '提交失败', icon: 'none' })
-            } finally {
-              uni.hideLoading()
-            }
-          }
-        }
+      this.stepPhoto = ''
+      const next = this.detail.steps.find(s => s.index > step.index && s.status === 'pending')
+      this.currentStepIndex = next ? next.index : 0
+      uni.showToast({
+        title: serverDone ? '🎉 全部完成' : (allDone ? '已全部打卡，待同步' : message),
+        icon: serverDone ? 'success' : 'none',
+        duration: 1500
       })
+      // 最后一步完成后以服务端状态为准
+      if (!next) setTimeout(() => this.loadTask(true), 1200)
     },
 
-    takePhoto(stepIndex) {
-      uni.chooseImage({
-        count: 1,
-        sourceType: ['camera'],
-        success: (res) => {
-          if (!this.stepPhotos[stepIndex]) {
-            this.stepPhotos[stepIndex] = []
-          }
-          this.stepPhotos[stepIndex].push(res.tempFilePaths[0])
-        }
-      })
-    },
-
-    removePhoto(stepIndex, pIndex) {
-      this.stepPhotos[stepIndex].splice(pIndex, 1)
-    },
-
-    showExceptionModal(step) {
-      this.exceptionStep = step
+    openException(step) {
+      this.exceptionStepIndex = step ? step.index : this.currentStepIndex
       this.exceptionDesc = ''
       this.exceptionPhotos = []
       this.showException = true
     },
 
-    takeExceptionPhoto() {
-      uni.chooseImage({
-        count: 1,
-        sourceType: ['camera'],
-        success: (res) => {
-          this.exceptionPhotos.push(res.tempFilePaths[0])
+    async takeExceptionPhotos() {
+      try {
+        const paths = await api.upload.chooseImages(3 - this.exceptionPhotos.length)
+        this.exceptionPhotos = this.exceptionPhotos.concat(paths)
+      } catch (e) {
+        uni.showToast({ title: '拍照失败', icon: 'none' })
+      }
+    },
+
+    /**
+     * 逾期后补做：把任务恢复为可执行状态（补做期限由服务端顺延）
+     */
+    resumeTask() {
+      uni.showModal({
+        title: '申请补做',
+        content: '将把该任务恢复为可执行状态，并顺延补做期限。确定继续吗？',
+        success: async (res) => {
+          if (!res.confirm) return
+          try {
+            await api.instance.resume(this.targetId)
+            uni.showToast({ title: '已恢复执行', icon: 'success' })
+            await this.loadTask(true)
+          } catch (e) {
+            // 请求层已提示
+          }
         }
       })
     },
 
     async submitException() {
+      if (this.submittingException) return
       if (!this.exceptionDesc.trim()) {
         uni.showToast({ title: '请输入异常描述', icon: 'none' })
         return
       }
-
+      if (!this.executionId) {
+        uni.showToast({ title: '任务尚未激活，无法上报异常', icon: 'none' })
+        return
+      }
+      this.submittingException = true
       uni.showLoading({ title: '提交中...' })
       try {
-        // 上传所有异常照片
-        let photoUrls = []
+        // 先上传现场照片
+        const imageUrls = []
         for (const photo of this.exceptionPhotos) {
-          try {
-            const uploadRes = await api.upload.image(photo)
-            if (uploadRes.data?.url) {
-              photoUrls.push(uploadRes.data.url)
-            }
-          } catch (e) {
-            console.error('异常照片上传失败:', e)
-          }
+          const res = await api.upload.image(photo)
+          if (res.data && res.data.url) imageUrls.push(res.data.url)
         }
-
         await api.execution.reportException(this.executionId, {
-          stepId: this.exceptionStep?.id || this.exceptionStep?.index,
-          description: this.exceptionDesc,
-          photoUrl: photoUrls.join(','),
-          photoUrls: photoUrls
+          type: 'abnormal',
+          description: this.exceptionDesc.trim(),
+          stepIndex: this.exceptionStepIndex,
+          imageUrls
         })
-
-        uni.showToast({ title: '异常已上报', icon: 'success' })
         this.showException = false
+        this.exceptionPhotos = []
+        uni.showToast({ title: '异常已上报', icon: 'success' })
+        // 上报后执行单进入异常状态，处理完成前不能继续打卡
+        this.detail.status = 'abnormal'
+        this.currentStepIndex = 0
       } catch (e) {
         console.error('异常上报失败:', e)
-        uni.showToast({ title: '上报失败', icon: 'none' })
       } finally {
         uni.hideLoading()
+        this.submittingException = false
       }
     },
 
     formatDateTime,
-    getStatusText,
-    getStatusTagClass,
-    isOverdue
+    getStatusTagClass
   }
 }
 </script>
@@ -613,6 +680,36 @@ export default {
 .progress-text {
   font-size: 24rpx;
   opacity: 0.9;
+}
+
+.abnormal-banner {
+  margin-top: 16rpx;
+  padding: 12rpx 20rpx;
+  background: rgba(255, 255, 255, 0.22);
+  border-radius: 10rpx;
+}
+
+.abnormal-banner text {
+  font-size: 24rpx;
+}
+
+.resume-btn {
+  margin: 8rpx 0 0 0;
+  padding: 0 28rpx;
+  height: 56rpx;
+  line-height: 56rpx;
+  font-size: 24rpx;
+  background: #FFFFFF;
+  color: #4A90E2;
+  border-radius: 28rpx;
+}
+
+.loading-state {
+  display: flex;
+  justify-content: center;
+  padding: 160rpx 0;
+  color: #999999;
+  font-size: 28rpx;
 }
 
 .steps-section {
@@ -702,21 +799,34 @@ export default {
 .step-desc {
   font-size: 26rpx;
   color: #666;
-  line-height: 1.5;
-  margin-bottom: 16rpx;
+  line-height: 1.6;
+  margin-bottom: 12rpx;
+}
+
+.check-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+  margin-bottom: 12rpx;
+  padding: 12rpx 16rpx;
+  background: #F5F8FF;
+  border-radius: 8rpx;
+}
+
+.check-item {
+  font-size: 24rpx;
+  color: #4A6A8A;
 }
 
 .step-action {
-  margin-top: 20rpx;
-  border-top: 1px solid #E5E5E5;
-  padding-top: 20rpx;
+  margin-top: 16rpx;
 }
 
 .action-card {
-  background: #F8F8F8;
+  background: #F8FAFD;
   border-radius: 12rpx;
   padding: 20rpx;
-  margin-bottom: 20rpx;
+  border: 1rpx solid #E3ECF7;
 }
 
 .action-title {
@@ -727,26 +837,26 @@ export default {
 
 .note-input {
   width: 100%;
-  height: 120rpx;
+  min-height: 120rpx;
+  box-sizing: border-box;
   background: #FFFFFF;
+  border: 1rpx solid #E5E5E5;
   border-radius: 8rpx;
   padding: 16rpx;
-  font-size: 28rpx;
-  box-sizing: border-box;
-  margin-bottom: 16rpx;
+  font-size: 26rpx;
 }
 
 .photo-row {
   display: flex;
   flex-wrap: wrap;
   gap: 16rpx;
-  margin-bottom: 20rpx;
+  margin: 16rpx 0;
 }
 
 .photo-item {
   position: relative;
-  width: 160rpx;
-  height: 160rpx;
+  width: 140rpx;
+  height: 140rpx;
 }
 
 .photo-img {
@@ -761,21 +871,20 @@ export default {
   right: -12rpx;
   width: 40rpx;
   height: 40rpx;
-  background: #F5222D;
-  color: #FFFFFF;
   border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  background: #FF4D4F;
+  color: #FFFFFF;
   font-size: 28rpx;
+  line-height: 36rpx;
+  text-align: center;
 }
 
 .photo-add {
-  width: 160rpx;
-  height: 160rpx;
-  background: #F5F5F5;
-  border: 2rpx dashed #D9D9D9;
+  width: 140rpx;
+  height: 140rpx;
   border-radius: 8rpx;
+  background: #FFFFFF;
+  border: 2rpx dashed #C5D5EA;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -784,81 +893,70 @@ export default {
 
 .add-icon {
   font-size: 48rpx;
-  color: #999;
+  color: #4A90E2;
   line-height: 1;
 }
 
 .add-text {
-  font-size: 24rpx;
+  font-size: 22rpx;
   color: #999;
-  margin-top: 8rpx;
+  margin-top: 6rpx;
 }
 
 .checkin-btn {
-  width: 100%;
-  height: 88rpx;
-  background: linear-gradient(135deg, #4A90E2 0%, #67B3E8 100%);
+  background: #4A90E2;
   color: #FFFFFF;
+  font-size: 28rpx;
   border-radius: 44rpx;
-  font-size: 32rpx;
-  font-weight: bold;
-  border: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  margin-top: 8rpx;
 }
 
 .checkin-btn[disabled] {
-  background: #CCCCCC;
+  background: #A8CBEF;
+  color: #FFFFFF;
 }
 
 .exception-btn {
-  width: 100%;
-  height: 80rpx;
   background: #FFFFFF;
-  color: #F5222D;
-  border: 2rpx solid #F5222D;
-  border-radius: 40rpx;
-  font-size: 28rpx;
-  border: none;
+  color: #FF7A45;
+  font-size: 26rpx;
+  border-radius: 44rpx;
+  border: 1rpx solid #FFD8BF;
+  margin-top: 16rpx;
 }
 
 .completed-tip {
   display: flex;
-  align-items: center;
-  gap: 12rpx;
-  color: #52C41A;
+  flex-direction: column;
+  gap: 8rpx;
+  margin-top: 8rpx;
   font-size: 26rpx;
-  margin-top: 12rpx;
+  color: #52C41A;
+}
+
+.completed-tip.pending-sync {
+  color: #FA8C16;
 }
 
 .step-note {
-  color: #999;
   font-size: 24rpx;
+  color: #666;
 }
 
-.finish-section {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  padding: 20rpx 30rpx;
-  background: #FFFFFF;
-  box-shadow: 0 -2rpx 10rpx rgba(0, 0, 0, 0.05);
+.step-photo {
+  width: 140rpx;
+  height: 140rpx;
+  border-radius: 8rpx;
+  margin-top: 8rpx;
 }
 
-.finish-btn {
-  width: 100%;
-  height: 96rpx;
-  background: linear-gradient(135deg, #52C41A 0%, #73D13D 100%);
-  color: #FFFFFF;
-  border-radius: 48rpx;
-  font-size: 34rpx;
-  font-weight: bold;
-  border: none;
+.empty-steps {
+  text-align: center;
+  padding: 80rpx 0;
+  color: #999999;
+  font-size: 28rpx;
 }
 
-/* 异常上报弹窗 */
 .modal-mask {
   position: fixed;
   top: 0;
@@ -866,55 +964,55 @@ export default {
   right: 0;
   bottom: 0;
   background: rgba(0, 0, 0, 0.5);
-  z-index: 999;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
+  justify-content: center;
+  z-index: 999;
 }
 
 .modal-content {
-  width: 100%;
+  width: 620rpx;
   background: #FFFFFF;
-  border-radius: 24rpx 24rpx 0 0;
-  max-height: 80vh;
+  border-radius: 16rpx;
+  padding: 30rpx;
 }
 
 .modal-title {
-  text-align: center;
-  font-size: 34rpx;
+  font-size: 32rpx;
   font-weight: bold;
-  padding: 30rpx;
-  border-bottom: 1px solid #E5E5E5;
+  color: #333;
+  margin-bottom: 20rpx;
 }
 
 .modal-body {
-  padding: 30rpx;
-  max-height: 50vh;
-  overflow-y: auto;
+  margin-bottom: 24rpx;
+}
+
+.modal-step {
+  font-size: 24rpx;
+  color: #999;
+  margin-bottom: 12rpx;
 }
 
 .exception-input {
   width: 100%;
-  height: 200rpx;
-  background: #F5F5F5;
-  border-radius: 12rpx;
-  padding: 20rpx;
-  font-size: 28rpx;
+  min-height: 200rpx;
   box-sizing: border-box;
-  margin-bottom: 20rpx;
+  background: #F5F5F5;
+  border-radius: 8rpx;
+  padding: 16rpx;
+  font-size: 26rpx;
 }
 
 .modal-footer {
   display: flex;
   gap: 20rpx;
-  padding: 20rpx 30rpx 50rpx;
 }
 
 .cancel-btn, .submit-btn {
   flex: 1;
-  height: 88rpx;
+  font-size: 28rpx;
   border-radius: 44rpx;
-  font-size: 32rpx;
-  border: none;
 }
 
 .cancel-btn {
@@ -923,7 +1021,12 @@ export default {
 }
 
 .submit-btn {
-  background: #F5222D;
+  background: #4A90E2;
+  color: #FFFFFF;
+}
+
+.submit-btn[disabled] {
+  background: #A8CBEF;
   color: #FFFFFF;
 }
 </style>

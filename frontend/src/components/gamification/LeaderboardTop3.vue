@@ -4,8 +4,8 @@
     <div class="rank-glow" v-if="item.rank === 1">✨</div>
     <div class="top3-info">
       <div class="top3-name">{{ item.username }}</div>
-      <div class="top3-count">{{ item.count }} 个 SOP</div>
-      <div class="top3-streak" v-if="item.streakDays > 0">🔥 连续 {{ item.streakDays }} 天</div>
+      <div class="top3-count">{{ item.score }} 积分</div>
+      <div class="top3-streak">Lv.{{ item.level }} · {{ item.rankTitle }}</div>
     </div>
     <div class="rank-decoration"></div>
   </div>

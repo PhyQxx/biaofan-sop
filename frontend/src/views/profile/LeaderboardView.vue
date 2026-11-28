@@ -1,23 +1,40 @@
 <template>
   <div class="leaderboard-page">
     <div class="page-header">
-      <h1>📊 执行排行榜</h1>
-      <div class="lb-range" v-if="lbData">
-        {{ lbData.startDate }} ~ {{ lbData.endDate }}
-      </div>
+      <h1>📊 积分排行榜</h1>
+      <div class="lb-range">{{ periodLabel }} · {{ scopeLabel }}</div>
     </div>
 
-    <!-- Tab Bar -->
-    <div class="lb-tabs">
-      <button
-        v-for="tab in tabTypes"
-        :key="tab.key"
-        class="lb-tab"
-        :class="{ active: activeType === tab.key }"
-        @click="activeType = tab.key; loadLeaderboard()"
-      >
-        {{ tab.label }}
-      </button>
+    <div class="lb-toolbar">
+      <!-- 周期：周榜 / 月榜 / 总榜 -->
+      <div class="lb-tabs">
+        <button
+          v-for="p in periods"
+          :key="p.key"
+          class="lb-tab"
+          :class="{ active: period === p.key }"
+          @click="switchPeriod(p.key)"
+        >
+          {{ p.label }}
+        </button>
+      </div>
+      <!-- 空间切换：个人空间 / 当前组织 -->
+      <div class="lb-tabs" v-if="currentOrg">
+        <button
+          class="lb-tab"
+          :class="{ active: scope === 'personal' }"
+          @click="switchScope('personal')"
+        >
+          个人空间
+        </button>
+        <button
+          class="lb-tab"
+          :class="{ active: scope === 'org' }"
+          @click="switchScope('org')"
+        >
+          {{ currentOrg.name }}
+        </button>
+      </div>
     </div>
 
     <!-- Loading -->
@@ -25,40 +42,40 @@
       <div class="loading-spinner"></div>
     </div>
 
-    <div v-if="!loading && lbData">
+    <div v-if="!loading">
       <!-- Top3 -->
-      <div class="top3-section">
+      <div class="top3-section" v-if="items.length">
         <LeaderboardTop3
-          v-for="item in lbData.items.filter(i => i.rank <= 3)"
+          v-for="item in items.slice(0, 3)"
           :key="item.userId"
           :item="item"
         />
       </div>
 
-      <!-- 4~10 -->
+      <!-- 第 4 名起 -->
       <div class="lb-list">
         <LeaderboardCard
-          v-for="item in lbData.items.filter(i => i.rank > 3 && i.rank <= 10)"
+          v-for="item in items.slice(3)"
           :key="item.userId"
           :item="item"
         />
       </div>
 
       <!-- My Rank -->
-      <div class="my-rank-section" v-if="lbData.myRank">
+      <div class="my-rank-section" v-if="myItem">
         <div class="my-rank-label">📍 我的排名</div>
         <div class="my-rank-card">
           <div class="my-rank-info">
-            <span class="my-rank-num">第 {{ lbData.myRank }} 名</span>
-            <span class="my-rank-count">{{ lbData.myCount }} 个 SOP</span>
+            <span class="my-rank-num">第 {{ myItem.rank }} 名</span>
+            <span class="my-rank-count">{{ myItem.score }} 积分{{ period === 'all' ? '' : `（${periodLabel}获得）` }}</span>
           </div>
-          <div class="my-rank-percent">超过 {{ myPercent }}% 的用户 🏆</div>
+          <div class="my-rank-percent">Lv.{{ myItem.level }} · {{ myItem.rankTitle }}</div>
         </div>
       </div>
 
-      <div class="empty-state" v-if="!lbData.items.length">
+      <div class="empty-state" v-if="!items.length">
         <span>📊</span>
-        <p>暂无排行榜数据</p>
+        <p>{{ scope === 'org' && currentOrg ? `${currentOrg.name} 暂无排行数据` : '暂无排行数据' }}，完成 SOP 执行即可获得积分</p>
       </div>
     </div>
   </div>
@@ -68,61 +85,74 @@
 
 
 /**
- * PC 端排行榜页
- * - 积分排行榜 Top3 特殊展示
- * - 完整排名列表（头像、昵称、积分）
- * - 筛选：日 / 周 / 月 / 总榜
+ * PC 端积分排行榜
+ * - 周期：周榜、月榜统计周期内新获得的积分，总榜为累计积分
+ * - 个人空间：个人空间总榜；组织空间：该组织的独立榜单
+ * - 排行榜 Top3 特殊展示，其余以卡片列表展示
  */
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { gamificationApi, type LeaderboardOverview } from '@/api/gamification'
+import { useAuthStore } from '@/stores/auth'
+import { gamificationApi, type LeaderboardItem } from '@/api/gamification'
 import LeaderboardTop3 from '@/components/gamification/LeaderboardTop3.vue'
 import LeaderboardCard from '@/components/gamification/LeaderboardCard.vue'
 
-const tabTypes = [
-  { key: 'weekly', label: '周榜' },
-  { key: 'monthly', label: '月榜' },
-  { key: 'category_work', label: '工作类' },
-  { key: 'category_life', label: '生活类' },
-  { key: 'category_study', label: '学习类' },
-  { key: 'speed', label: '速度' },
-  { key: 'streak', label: '连续' },
+type Scope = 'personal' | 'org'
+type Period = 'week' | 'month' | 'all'
+
+const periods: { key: Period; label: string }[] = [
+  { key: 'week', label: '周榜' },
+  { key: 'month', label: '月榜' },
+  { key: 'all', label: '总榜' },
 ]
+const PERIOD_LABELS: Record<Period, string> = { week: '本周', month: '本月', all: '累计' }
 
-const activeType = ref('weekly')
+const authStore = useAuthStore()
+const period = ref<Period>('week')
+const scope = ref<Scope>(authStore.currentOrgId ? 'org' : 'personal')
+const items = ref<LeaderboardItem[]>([])
 const loading = ref(false)
-const lbData = ref<LeaderboardOverview | null>(null)
 
-const myPercent = computed(() => {
-  if (!lbData.value?.myRank) return 0
-  const rank = lbData.value.myRank
-  const total = lbData.value.totalParticipants || 1
-  return Math.min(99, Math.round((1 - rank / total) * 100))
-})
+const currentOrg = computed(() => authStore.currentOrg)
+const orgId = computed(() => (scope.value === 'org' ? authStore.currentOrgId : null))
+const scopeLabel = computed(() =>
+  scope.value === 'org' && currentOrg.value ? currentOrg.value.name : '个人空间'
+)
+const periodLabel = computed(() => PERIOD_LABELS[period.value])
+const myItem = computed(() => items.value.find(i => i.isMe))
 
-onMounted(() => {
+function switchScope(target: Scope) {
+  if (scope.value === target) return
+  scope.value = target
   loadLeaderboard()
-})
+}
+
+function switchPeriod(target: Period) {
+  if (period.value === target) return
+  period.value = target
+  loadLeaderboard()
+}
 
 async function loadLeaderboard() {
   loading.value = true
   try {
-    const raw: any = await gamificationApi.getLeaderboard(activeType.value)
-    if (Array.isArray(raw)) {
-      lbData.value = { items: raw } as any
-    } else if (raw && raw.items) {
-      lbData.value = raw as any
-    } else if (raw && raw.data) {
-      lbData.value = { items: Array.isArray(raw.data) ? raw.data : [] } as any
-    } else {
-      lbData.value = { items: [] } as any
-    }
+    const list = await gamificationApi.getLeaderboard(period.value, orgId.value)
+    const myUserId = authStore.userInfo?.id
+    items.value = list.map(item => ({ ...item, isMe: item.userId === myUserId }))
   } catch {
     ElMessage.error('加载排行榜失败')
   } finally {
     loading.value = false
   }
 }
+
+onMounted(loadLeaderboard)
+
+// 切换组织空间后跟随切换
+watch(() => authStore.currentOrgId, (org) => {
+  scope.value = org ? 'org' : 'personal'
+  loadLeaderboard()
+})
 </script>
 
 <style scoped>
@@ -151,6 +181,8 @@ async function loadLeaderboard() {
   animation: spin 0.8s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+.lb-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: var(--space-2xl); flex-wrap: wrap; }
+.lb-toolbar .lb-tabs { margin-bottom: 0; }
 .top3-section { margin-bottom: var(--space-lg); }
 .lb-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: var(--space-xl); }
 .my-rank-section { margin-top: var(--space-xl); }
@@ -174,8 +206,4 @@ async function loadLeaderboard() {
 .empty-state { text-align: center; padding: 48px; color: var(--color-text-secondary); }
 .empty-state span { font-size: 40px; display: block; margin-bottom: 8px; }
 .empty-state p { font-size: var(--font-size-base); }
-@media (max-width: 768px) {
-  .sidebar { display: none; }
-  .main-content { padding: 16px; }
-}
 </style>

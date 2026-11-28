@@ -19,9 +19,11 @@ public class SopRequest {
     private String description;
     /** SOP内容步骤列表 */
     private List<StepItem> content;
-    /** SOP所属分类 */
+    /** SOP所属分类（业务分类） */
     @NotBlank(message = "分类不能为空")
     private String category;
+    /** 执行周期：none / daily / weekly / monthly / yearly（驱动周期实例生成） */
+    private String period;
     /** 共享范围: private, sub_shared */
     private String shareScope;
     /** SOP标签列表，用于搜索和筛选 */

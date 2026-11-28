@@ -35,6 +35,14 @@ public interface SopInstanceService {
     Sop getSopByInstanceId(Long instanceId);
 
     /**
+     * 获取实例当前关联的执行单（实例的步骤记录都写在该执行单下）
+     * @param userId 执行人ID
+     * @param instanceId 实例ID
+     * @return 关联的执行单，尚未激活时可能为 null
+     */
+    com.biaofan.entity.SopExecution getLinkedExecution(Long userId, Long instanceId);
+
+    /**
      * 激活/重新开始一个SOP实例
      * @param userId 用户ID
      * @param instanceId 实例ID
@@ -60,6 +68,13 @@ public interface SopInstanceService {
      * @return 被撤销的 stepIndex，0 表示没有可撤销的步骤
      */
     int undoLastStep(Long userId, Long instanceId);
+
+    /**
+     * 逾期后补做：恢复为可执行状态并顺延补做期限
+     * @param userId 执行人ID
+     * @param instanceId 实例ID
+     */
+    void resumeInstance(Long userId, Long instanceId);
 
     /**
      * 结束SOP实例

@@ -41,7 +41,7 @@
         <view class="card-header">
           <text class="title">{{ item.sopTitle || item.templateName }}</text>
           <text class="status-tag" :class="getStatusTagClass(item.status)">
-            {{ item.status === 'abnormal' ? '异常' : getStatusText(item.status) }}
+            {{ item.status === 'abnormal' ? '异常' : (item.status === 'completed' ? '已完成' : getStatusText(item.status)) }}
           </text>
         </view>
 
@@ -77,12 +77,25 @@
 
 /**
  * 移动端执行记录页
+ * - 汇总已完成的周期实例、执行单，以及上报了异常的执行单
  * - 三个筛选 Tab：全部 / 已完成 / 异常
  * - 显示执行时间、时长、异常说明
- * - 点击跳转到执行详情
  */
-import api from '../../api'
+import api, { recordsOf } from '../../api'
 import { formatDateTime, getStatusText, getStatusTagClass } from '../../common/utils'
+
+/**
+ * 已完成的周期实例与其执行单是同一次执行（执行单的 instanceId 指向该实例），只保留实例；
+ * 关联字段上线之前的数据按"同一 SOP 且开始时间相近"识别
+ */
+const LINK_WINDOW_MS = 2 * 60 * 1000
+const PAGE_SIZE = 50
+
+function toMs(dateStr) {
+  if (!dateStr) return 0
+  const t = new Date(dateStr).getTime()
+  return isNaN(t) ? 0 : t
+}
 
 export default {
   data() {
@@ -95,14 +108,11 @@ export default {
 
   computed: {
     filteredList() {
-      if (this.filterStatus === 'all') return this.recordsList
       if (this.filterStatus === 'completed') {
-        // 已完成：status=completed 且没有异常标记
-        return this.recordsList.filter(r => r.status === 'completed' && r.hasException !== true)
+        return this.recordsList.filter(r => r.status === 'completed')
       }
       if (this.filterStatus === 'abnormal') {
-        // 异常：status=abnormal 或 hasException=true（优先显示有异常备注的）
-        return this.recordsList.filter(r => r.status === 'abnormal' || r.hasException === true)
+        return this.recordsList.filter(r => r.status === 'abnormal')
       }
       return this.recordsList
     }
@@ -119,54 +129,60 @@ export default {
   methods: {
     async loadRecords() {
       try {
-        // 获取已完成和异常记录
-        const [completedRes, abnormalRes] = await Promise.allSettled([
-          api.instance.myInstances('completed'),
-          api.instance.myInstances('abnormal')
+        const [instRes, execRes, exceptionRes] = await Promise.all([
+          api.instance.myInstances('', 1, PAGE_SIZE),
+          api.execution.my(1, PAGE_SIZE).catch(() => null),
+          api.exception.my().catch(() => null)
         ])
 
-        let records = []
-        if (completedRes.status === 'fulfilled') {
-          records = records.concat(completedRes.value.data || [])
-        }
-        if (abnormalRes.status === 'fulfilled') {
-          const abnormalRecords = (abnormalRes.value.data || []).map(r => ({
-            ...r,
-            hasException: true,
-            exceptionNote: r.exceptionNote || r.exceptionDescription || '存在异常'
-          }))
-          records = records.concat(abnormalRecords)
-        }
-
-        // 去重（以 id 为准）
-        const seen = new Set()
-        records = records.filter(r => {
-          if (seen.has(r.id)) return false
-          seen.add(r.id)
-          return true
+        // 我上报的异常：按执行单 ID 索引说明
+        const exceptionNotes = {}
+        recordsOf(exceptionRes).forEach((ex) => {
+          if (ex.executionId) exceptionNotes[ex.executionId] = ex.description || '存在异常'
         })
 
-        const sopIds = [...new Set(records.map(e => e.sopId))]
-        // 并发请求所有 SOP 详情，每批 5 个，避免瞬间发出大量请求
+        const instances = recordsOf(instRes)
+          .filter(i => i.status === 'completed')
+          .map(i => ({ ...i, kind: 'instance' }))
+
+        const executions = recordsOf(execRes)
+          .filter(e => e.status === 'completed' || e.status === 'abnormal')
+          .map(e => ({ ...e, kind: 'execution' }))
+          .filter(e => {
+            if (e.instanceId) return false
+            const startedAt = toMs(e.startedAt)
+            if (!startedAt) return true
+            const linkedToInstance = instances.some(
+              i => i.sopId === e.sopId && Math.abs(toMs(i.startedAt) - startedAt) < LINK_WINDOW_MS
+            )
+            return !linkedToInstance
+          })
+
+        const list = [...instances, ...executions]
+          .sort((a, b) => toMs(b.completedAt || b.createdAt) - toMs(a.completedAt || a.createdAt))
+
+        // 并发补全 SOP 标题，每批 5 个
         const sopMap = {}
+        const sopIds = [...new Set(list.map(r => r.sopId).filter(Boolean))]
         for (let i = 0; i < sopIds.length; i += 5) {
           const batch = sopIds.slice(i, i + 5)
-          await Promise.all(
-            batch.map(async (sopId) => {
-              try {
-                const r = await api.sop.detail(sopId)
-                if (r.code === 200) sopMap[sopId] = r.data
-              } catch {}
-            })
-          )
+          await Promise.all(batch.map(async (sopId) => {
+            try {
+              const r = await api.sop.detail(sopId)
+              if (r.code === 200) sopMap[sopId] = r.data
+            } catch (e) {
+              // 取不到标题时显示占位文案
+            }
+          }))
         }
 
-        this.recordsList = records.map(r => {
+        this.recordsList = list.map(r => {
           const sop = sopMap[r.sopId]
           return {
             ...r,
-            sopTitle: sop?.title || 'SOP',
+            sopTitle: (sop && sop.title) || 'SOP',
             startedAt: r.startedAt || r.createdAt,
+            exceptionNote: r.status === 'abnormal' ? (exceptionNotes[r.id] || '存在异常') : ''
           }
         })
       } catch (e) {
@@ -178,7 +194,11 @@ export default {
     },
 
     viewDetail(item) {
-      uni.navigateTo({ url: `/pages/execute/execute?instanceId=${item.id}&sopId=${item.sopId}` })
+      if (item.kind === 'execution') {
+        uni.navigateTo({ url: `/pages/execute/execute?executionId=${item.id}` })
+      } else {
+        uni.navigateTo({ url: `/pages/execute/execute?instanceId=${item.id}&sopId=${item.sopId}` })
+      }
     },
 
     onRefresh() {
@@ -188,14 +208,12 @@ export default {
 
     getDuration(item) {
       if (!item.startedAt || !item.completedAt) return '-'
-      const start = new Date(item.startedAt)
-      const end = new Date(item.completedAt)
-      const diffMs = end - start
-      const diffMins = Math.floor(diffMs / 60000)
+      const diffMins = Math.floor((new Date(item.completedAt) - new Date(item.startedAt)) / 60000)
+      if (diffMins < 0) return '-'
       if (diffMins < 60) return `${diffMins}分钟`
       const hours = Math.floor(diffMins / 60)
       const mins = diffMins % 60
-      return `${hours}小时${mins}分钟`
+      return mins ? `${hours}小时${mins}分钟` : `${hours}小时`
     },
 
     formatDateTime,
@@ -204,6 +222,7 @@ export default {
   }
 }
 </script>
+
 
 <style scoped>
 .container {

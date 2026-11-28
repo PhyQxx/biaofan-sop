@@ -18,15 +18,27 @@ spring:
 
   data:
     redis:
-      host: 127.0.0.1
-      port: 6379
-      database: 0
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      database: ${REDIS_DATABASE:0}
 
   servlet:
     multipart:
-      location: /www/sop-uploads
+      # 不指定 location，使用框架的临时目录接收上传，避免目录不存在导致上传失败
       max-file-size: 10MB
       max-request-size: 10MB
+
+# 上传文件的保存目录（相对路径基于进程工作目录），通过 /uploads/** 访问；生产环境用环境变量 UPLOAD_DIR 指定
+app:
+  upload:
+    dir: ${UPLOAD_DIR:./uploads}
+  # 外部可访问的后端地址（如 https://sop.example.com），用于把站内图片地址拼成完整地址供大模型读取；
+  # 不配置时不做步骤照片的 AI 验证
+  public-base-url: ${PUBLIC_BASE_URL:}
+
+sms:
+  # 未接入短信网关时，开发环境可设为 true，在日志里查看验证码；生产环境必须为 false
+  dev-log-code: ${SMS_DEV_LOG_CODE:false}
 
 mybatis-plus:
   configuration:

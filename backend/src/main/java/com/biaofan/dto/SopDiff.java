@@ -24,6 +24,8 @@ public class SopDiff {
         private Integer newIndex;
         private PropertyDiff title;
         private PropertyDiff description;
+        /** 预计时长（分钟）的变化 */
+        private PropertyDiff duration;
         private List<String> addedCheckItems;
         private List<String> removedCheckItems;
     }

@@ -1,6 +1,7 @@
 package com.biaofan.aspect;
 
 import com.biaofan.constant.annotation.CheckOrg;
+import com.biaofan.exception.ForbiddenException;
 import com.biaofan.service.OrganizationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -42,7 +43,8 @@ public class OrgPermissionAspect {
         if (orgId != null) {
             if (!organizationService.isMember(userId, orgId)) {
                 log.warn("[OrgPermission] Security Breach: User {} tried to access Org {}", userId, orgId);
-                throw new RuntimeException("无权访问该组织数据");
+                // 由 GlobalExceptionHandler 映射为 403
+                throw new ForbiddenException("无权访问该组织数据");
             }
         }
     }

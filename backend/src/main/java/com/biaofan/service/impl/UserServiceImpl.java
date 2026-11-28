@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.UUID;
+import com.biaofan.service.SmsCodeService;
 import com.biaofan.service.UserService;
 import com.biaofan.util.JwtUtil;
 import lombok.RequiredArgsConstructor;
@@ -46,8 +47,7 @@ public class UserServiceImpl implements UserService {
     // H-15 / M-08: 注入 BCryptPasswordEncoder Bean，而非重复创建
     private final BCryptPasswordEncoder passwordEncoder;
     private final StringRedisTemplate redisTemplate;
-
-    private static final String SMS_CODE_PREFIX = "sms:code:";
+    private final SmsCodeService smsCodeService;
     private static final int REFRESH_TOKEN_TTL_DAYS = 7;
     private static final int MAX_FAILED_ATTEMPTS = 5;
     private static final Duration LOCKOUT_DURATION = Duration.ofMinutes(15);
@@ -71,12 +71,12 @@ public class UserServiceImpl implements UserService {
             User user = userMapper.selectOne(
                 new LambdaQueryWrapper<User>().eq(User::getPhone, req.getPhone())
             );
-            if (user == null) {
-                throw new RuntimeException("用户不存在");
+            // 账号不存在与密码错误使用相同提示，避免被用来枚举手机号
+            if (user == null || !passwordEncoder.matches(req.getPassword(), user.getPassword())) {
+                throw new RuntimeException("手机号或密码错误");
             }
-            
-            if (!passwordEncoder.matches(req.getPassword(), user.getPassword())) {
-                throw new RuntimeException("密码错误");
+            if ("banned".equals(user.getStatus())) {
+                throw new RuntimeException("账号已被封禁，请联系管理员");
             }
             // Login success - clear failed attempts
             redisTemplate.delete(key);
@@ -110,11 +110,12 @@ public class UserServiceImpl implements UserService {
         User user = userMapper.selectOne(
             new LambdaQueryWrapper<User>().eq(User::getPhone, req.getPhone())
         );
-        if (user == null) {
-            throw new RuntimeException("用户不存在");
+        // 账号不存在与密码错误使用相同提示，避免被用来枚举手机号
+        if (user == null || !passwordEncoder.matches(req.getPassword(), user.getPassword())) {
+            throw new RuntimeException("手机号或密码错误");
         }
-        if (!passwordEncoder.matches(req.getPassword(), user.getPassword())) {
-            throw new RuntimeException("密码错误");
+        if ("banned".equals(user.getStatus())) {
+            throw new RuntimeException("账号已被封禁，请联系管理员");
         }
 
         // Login success - clear failed attempts
@@ -281,6 +282,28 @@ public class UserServiceImpl implements UserService {
     }
 
     /**
+     * 忘记密码：验证码校验通过后重置密码，并使所有 refresh token 失效
+     */
+    @Override
+    public void resetPassword(String phone, String code, String newPassword) {
+        smsCodeService.verify(phone, code);
+        User user = getUserByPhone(phone);
+        if (user == null) {
+            throw new RuntimeException("用户不存在");
+        }
+        if (newPassword == null || newPassword.length() < 6) {
+            throw new RuntimeException("新密码至少6位");
+        }
+        if ("banned".equals(user.getStatus())) {
+            throw new RuntimeException("账号已被封禁，请联系管理员");
+        }
+        user.setPassword(passwordEncoder.encode(newPassword));
+        userMapper.updateById(user);
+        authRefreshTokenMapper.delete(
+                new LambdaQueryWrapper<AuthRefreshToken>().eq(AuthRefreshToken::getUserId, user.getId()));
+    }
+
+    /**
      * 修改手机号（带验证码）
      * @param userId 用户ID
      * @param phone 新手机号
@@ -292,14 +315,12 @@ public class UserServiceImpl implements UserService {
         User user = userMapper.selectById(userId);
         if (user == null) throw new RuntimeException("用户不存在");
         if (phone == null || !phone.matches("^1[3-9]\\d{9}$")) throw new RuntimeException("手机号格式不正确");
-        // 验证码校验
-        if (code == null || code.isBlank()) throw new RuntimeException("验证码不能为空");
-        String key = SMS_CODE_PREFIX + phone;
-        String cachedCode = redisTemplate.opsForValue().get(key);
-        if (cachedCode == null || !cachedCode.equals(code)) {
-            throw new RuntimeException("验证码错误或已过期");
-        }
-        redisTemplate.delete(key);
+        // 新手机号不能已被其他账号占用
+        Long used = userMapper.selectCount(
+                new LambdaQueryWrapper<User>().eq(User::getPhone, phone).ne(User::getId, userId));
+        if (used != null && used > 0) throw new RuntimeException("该手机号已被其他账号使用");
+        // 验证码校验（校验通过即作废）
+        smsCodeService.verify(phone, code);
         user.setPhone(phone);
         userMapper.updateById(user);
     }

@@ -4,6 +4,7 @@ import com.biaofan.dto.Result;
 import com.biaofan.entity.ExecutionStat;
 import com.biaofan.service.ExecutionStatService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -31,9 +32,10 @@ public class StatisticsController {
     }
 
     /**
-     * 获取全局执行统计
+     * 获取全局执行统计（仅平台管理员）
      * @return 全局执行统计数据列表
      */
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/global")
     public Result<List<ExecutionStat>> globalStats() {
         return Result.ok(statService.getGlobalStats());

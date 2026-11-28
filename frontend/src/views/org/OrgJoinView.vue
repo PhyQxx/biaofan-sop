@@ -51,6 +51,23 @@
       </div>
     </div>
 
+    <!-- 我的加入申请 -->
+    <div class="my-orgs-section" v-if="myRequests.length">
+      <h3 class="section-title">我的加入申请</h3>
+      <div class="org-list">
+        <div v-for="r in myRequests" :key="r.id" class="org-list-item">
+          <div class="org-info">
+            <span class="org-logo">{{ r.status === 'pending' ? '⏳' : r.status === 'approved' ? '✅' : '❌' }}</span>
+            <div class="org-text">
+              <div class="org-name">{{ r.orgName }}</div>
+              <div class="org-meta">申请于 {{ r.createdAt?.slice(0, 10) }}<template v-if="r.reason"> · {{ r.reason }}</template></div>
+            </div>
+          </div>
+          <span class="request-status" :class="r.status">{{ requestStatusText[r.status] || r.status }}</span>
+        </div>
+      </div>
+    </div>
+
     <!-- My Organizations -->
     <div class="my-orgs-section" v-if="userOrganizations.length > 0">
       <h3 class="section-title">我的组织</h3>
@@ -78,11 +95,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
-import { joinOrganization, createOrganization } from '@/api/org'
+import { joinOrganization, createOrganization, getMyJoinRequests, type JoinRequest } from '@/api/org'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -91,6 +108,21 @@ const userOrganizations = computed(() => authStore.userOrganizations)
 
 const inviteCode = ref('')
 const joining = ref(false)
+// 我的加入申请（4.2 审批制）
+const myRequests = ref<JoinRequest[]>([])
+
+const requestStatusText: Record<string, string> = {
+  pending: '待审批', approved: '已通过', rejected: '已驳回',
+}
+
+async function loadMyRequests() {
+  try {
+    const res = await getMyJoinRequests()
+    if (res.code === 200) myRequests.value = res.data
+  } catch {
+    myRequests.value = []
+  }
+}
 
 const newOrg = reactive({
   name: '',
@@ -104,9 +136,10 @@ async function handleJoin() {
   try {
     const res = await joinOrganization(inviteCode.value)
     if (res.code === 200) {
-      ElMessage.success('成功加入组织！')
-      await authStore.fetchMyOrgs()
+      // 审批制：申请已提交，等待管理员审核
+      ElMessage.success('加入申请已提交，等待管理员审批')
       inviteCode.value = ''
+      await loadMyRequests()
     } else {
       ElMessage.error(res.message || '加入失败')
     }
@@ -140,6 +173,10 @@ function handleSwitch(orgId: number) {
   authStore.switchOrg(orgId)
   router.push('/')
 }
+
+onMounted(() => {
+  loadMyRequests()
+})
 
 function handleManage(orgId: number) {
   // 可以跳转到组织管理页
@@ -205,4 +242,9 @@ function handleManage(orgId: number) {
 .org-actions { display: flex; gap: 12px; }
 .btn-text { background: none; border: none; color: var(--color-primary); cursor: pointer; font-size: 14px; }
 .btn-sm { height: 32px; padding: 0 12px; font-size: 13px; }
+
+.request-status { flex-shrink: 0; padding: 2px 12px; border-radius: 14px; font-size: 12px; font-weight: 600; }
+.request-status.pending { background: #FFF6E0; color: #D48806; }
+.request-status.approved { background: #E9F9EE; color: #52C41A; }
+.request-status.rejected { background: #FFECE8; color: #F5222D; }
 </style>

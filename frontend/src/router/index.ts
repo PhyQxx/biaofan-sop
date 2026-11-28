@@ -73,12 +73,20 @@ const router = createRouter({
         { path: 'org/join', name: 'OrgJoin', component: () => import('@/views/org/OrgJoinView.vue') },
         { path: 'org/manage', name: 'OrgManage', component: () => import('@/views/org/OrgManageView.vue') },
         { path: 'org/approvals', name: 'OrgApprovals', component: () => import('@/views/org/OrgApprovalView.vue') },
+        // 派发管理（组织功能）
+        { path: 'org/dispatch', name: 'OrgDispatch', component: () => import('@/views/org/OrgDispatchView.vue') },
+        // 异常处理看板（SOP 创建者 / 组织管理员）
+        { path: 'org/exceptions', name: 'ExceptionManage', component: () => import('@/views/org/ExceptionManageView.vue') },
         // 新建 SOP 页面
         { path: 'sop/new', name: 'SopNew', component: () => import('@/views/sop/SopEditorView.vue') },
         // 编辑 SOP 页面
         { path: 'sop/:id/edit', name: 'SopEdit', component: () => import('@/views/sop/SopEditorView.vue') },
         // SOP 版本历史页面
         { path: 'sop/:id/versions', name: 'SopVersions', component: () => import('@/views/sop/VersionHistoryView.vue') },
+        // SOP 库页面（4.3）：搜索、筛选、导入导出
+        { path: 'sops', name: 'SopLibrary', component: () => import('@/views/sop/SopLibraryView.vue') },
+        // 团队看板（4.1，组织空间）
+        { path: 'org/team', name: 'TeamBoard', component: () => import('@/views/org/TeamBoardView.vue') },
         // 模板市场首页
         { path: 'marketplace', name: 'Marketplace', component: () => import('@/views/marketplace/MarketplaceIndex.vue') },
         // 模板详情页面
@@ -97,6 +105,10 @@ const router = createRouter({
         { path: 'admin/ai-config', name: 'AdminAiConfig', component: () => import('@/views/admin/AdminAiConfig.vue') },
         // 管理后台：邮件配置
         { path: 'admin/email-config', name: 'AdminEmailConfig', component: () => import('@/views/admin/AdminEmailConfig.vue') },
+        // 管理后台：用户管理（4.9）
+        { path: 'admin/users', name: 'AdminUsers', component: () => import('@/views/admin/AdminUsersView.vue') },
+        // 管理后台：平台数据（组织 / AI 用量 / 审计日志，4.9）
+        { path: 'admin/platform', name: 'AdminPlatform', component: () => import('@/views/admin/AdminPlatformView.vue') },
       ]
     },
   ],
@@ -119,6 +131,7 @@ router.beforeEach(async (to) => {
         authStore.logout()
         return '/login'
       }
+      // 有 refresh token 时交给响应拦截器处理，这里不急于跳转
       // Network error — don't logout, redirect to login page
       console.error('[router] fetchMe failed:', e)
       return '/login'

@@ -13,6 +13,7 @@ import com.biaofan.entity.SopNotificationConfig;
 import com.biaofan.mapper.EmailConfigMapper;
 import com.biaofan.mapper.SopNotificationConfigMapper;
 import com.biaofan.service.NotificationDispatcher;
+import com.biaofan.service.UrlSafetyService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -20,17 +21,23 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
-import java.net.InetAddress;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.time.Duration;
-import java.time.LocalDateTime;
+import java.util.Base64;
 import java.util.Map;
+import java.util.Properties;
 
 /**
  * 通知分发器实现类
@@ -46,9 +53,9 @@ public class NotificationDispatcherImpl implements NotificationDispatcher {
 
     private final SopNotificationConfigMapper configMapper;
     private final EmailConfigMapper emailConfigMapper;
-    private final JavaMailSender javaMailSender;
     private final HttpClient httpClient;
     private final StringRedisTemplate redisTemplate;
+    private final UrlSafetyService urlSafetyService;
 
     @Autowired
     private ObjectMapper objectMapper;
@@ -94,23 +101,16 @@ public class NotificationDispatcherImpl implements NotificationDispatcher {
             return;
         }
 
-        // SSRF protection
-        String scheme = uri.getScheme();
-        if (!"https".equalsIgnoreCase(scheme)) {
-            log.warn("[Webhook] URL 不支持非HTTPS协议: {}", urlStr);
+        // SSRF protection：Webhook 仅允许 HTTPS，且主机不能指向内网
+        if (!"https".equalsIgnoreCase(uri.getScheme()) || !urlSafetyService.isSafeOutboundUrl(urlStr)) {
+            log.warn("[Webhook] Webhook 地址不合法（需为公网 HTTPS 地址）: {}", urlStr);
             return;
         }
 
-        String host = uri.getHost();
-        if (host == null) {
-            log.warn("[Webhook] URL 主机名无效: {}", urlStr);
-            return;
-        }
-
-        // Block private/internal IP ranges
-        if (isPrivateOrInternalHost(host)) {
-            log.warn("[Webhook] URL 禁止访问内网地址: {}", host);
-            return;
+        // 钉钉"加签"模式的机器人需要在地址上附加时间戳与签名
+        String targetUrl = urlStr;
+        if ("dingtalk".equals(config.getPlatform()) && config.getSecret() != null && !config.getSecret().isBlank()) {
+            targetUrl = withDingTalkSign(urlStr, config.getSecret());
         }
 
         try {
@@ -134,7 +134,7 @@ public class NotificationDispatcherImpl implements NotificationDispatcher {
 
             String json = objectMapper.writeValueAsString(body);
             HttpRequest request = HttpRequest.newBuilder()
-                    .uri(uri)
+                    .uri(URI.create(targetUrl))
                     .header("Content-Type", "application/json")
                     .timeout(Duration.ofSeconds(10))
                     .POST(HttpRequest.BodyPublishers.ofString(json))
@@ -157,68 +157,8 @@ public class NotificationDispatcherImpl implements NotificationDispatcher {
     }
 
     /**
-     * 检查主机名是否为私有或内部地址
-     * 先做字符串检查，再通过DNS解析检查实际IP是否为内网地址
-     */
-    private boolean isPrivateOrInternalHost(String host) {
-        if (host == null) return true;
-        String lower = host.toLowerCase();
-        // Block localhost
-        if (lower.equals("localhost") || lower.equals("127.0.0.1") || lower.equals("0.0.0.0")) return true;
-        // Block internal ranges (RFC 1918: 10/8, 172.16/12, 192.168/16)
-        if (lower.startsWith("192.168.") || lower.startsWith("10.")) return true;
-        if (lower.startsWith("172.")) {
-            // 172.16.0.0/12 covers 172.16.x.x through 172.31.x.x
-            try {
-                int second = Integer.parseInt(lower.substring(4, lower.indexOf('.', 4)));
-                if (second >= 16 && second <= 31) return true;
-            } catch (Exception ignored) {}
-        }
-        if (lower.startsWith("127.") || lower.startsWith("169.254.")) return true;
-        // Block IPv6 localhost
-        if (lower.equals("::1") || lower.equals("0:0:0:0:0:0:0:1")) return true;
-        // Block hostnames that resolve to private IPs (basic check)
-        if (lower.endsWith(".local") || lower.endsWith(".internal") || lower.endsWith(".private")) return true;
-
-        // DNS resolution check: resolve host to IP and verify it's not private
-        try {
-            InetAddress resolved = InetAddress.getByName(host);
-            String ip = resolved.getHostAddress();
-            if (isPrivateIp(ip)) {
-                log.warn("[Webhook] DNS解析到内网IP host={} ip={}", host, ip);
-                return true;
-            }
-        } catch (Exception e) {
-            // DNS resolution failed - block the request for safety
-            log.warn("[Webhook] DNS解析失败，已阻止请求 host={} error={}", host, e.getMessage());
-            return true;
-        }
-
-        return false;
-    }
-
-    /**
-     * 检查IP地址是否为私有/内网地址
-     * 覆盖: 10.x, 172.16-31.x, 192.168.x, 127.x, 169.254.x
-     */
-    private boolean isPrivateIp(String ip) {
-        if (ip == null) return true;
-        // IPv6 loopback
-        if ("0:0:0:0:0:0:0:1".equals(ip) || "::1".equals(ip)) return true;
-        // IPv4 checks
-        if (ip.startsWith("127.") || ip.startsWith("10.") || ip.startsWith("192.168.") || ip.startsWith("169.254.")) return true;
-        if (ip.startsWith("172.")) {
-            try {
-                int second = Integer.parseInt(ip.substring(4, ip.indexOf('.', 4)));
-                if (second >= 16 && second <= 31) return true;
-            } catch (Exception ignored) {}
-        }
-        return false;
-    }
-
-    /**
      * 发送邮件通知
-     * 从数据库读取邮件配置，使用注入的 JavaMailSender 发送
+     * 使用管理后台保存的 SMTP 配置（email_config 表）构建发送器
      */
     private void sendEmail(SopNotificationConfig config, String title, String content) {
         if (config.getEmail() == null || config.getEmail().isBlank()) {
@@ -233,6 +173,10 @@ public class NotificationDispatcherImpl implements NotificationDispatcher {
             log.warn("[Email] 邮件服务未配置或未启用，跳过发送");
             return;
         }
+        if (emailConfig.getHost() == null || emailConfig.getHost().isBlank()) {
+            log.warn("[Email] 邮件服务未配置 SMTP 主机，跳过发送");
+            return;
+        }
 
         try {
             String fromAddress = emailConfig.getFromAddress();
@@ -245,7 +189,7 @@ public class NotificationDispatcherImpl implements NotificationDispatcher {
             message.setTo(config.getEmail());
             message.setSubject("【标帆SOP】" + title);
             message.setText(content);
-            javaMailSender.send(message);
+            buildMailSender(emailConfig).send(message);
             log.info("[Email] 发送成功 to={}", maskEmail(config.getEmail()));
         } catch (Exception e) {
             log.error("[Email] 发送失败 to={} error={}", maskEmail(config.getEmail()), e.getMessage());
@@ -259,6 +203,45 @@ public class NotificationDispatcherImpl implements NotificationDispatcher {
                 log.error("[Email] 发送失败，已达最大重试次数 to={}", maskEmail(config.getEmail()));
             }
         }
+    }
+
+    /**
+     * 钉钉"加签"：sign = urlencode(base64(HmacSHA256(secret, timestamp)))
+     *
+     * @param webhook 机器人 Webhook 地址
+     * @param secret  加签密钥
+     * @return 带时间戳与签名的请求地址
+     */
+    static String withDingTalkSign(String webhook, String secret) {
+        try {
+            long timestamp = System.currentTimeMillis();
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            String signature = Base64.getEncoder()
+                    .encodeToString(mac.doFinal(String.valueOf(timestamp).getBytes(StandardCharsets.UTF_8)));
+            String encodedSign = URLEncoder.encode(signature, StandardCharsets.UTF_8);
+            return webhook + (webhook.contains("?") ? "&" : "?") + "timestamp=" + timestamp + "&sign=" + encodedSign;
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("钉钉签名计算失败", e);
+        }
+    }
+
+    /**
+     * 按后台保存的 SMTP 配置构建邮件发送器
+     */
+    private JavaMailSender buildMailSender(EmailConfig config) {
+        JavaMailSenderImpl sender = new JavaMailSenderImpl();
+        sender.setHost(config.getHost());
+        sender.setPort(config.getPort() != null ? config.getPort() : 587);
+        sender.setUsername(config.getUsername());
+        sender.setPassword(config.getPassword());
+        Properties props = sender.getJavaMailProperties();
+        props.put("mail.transport.protocol", "smtp");
+        props.put("mail.smtp.auth", String.valueOf(Boolean.TRUE.equals(config.getSmtpAuth())));
+        props.put("mail.smtp.starttls.enable", String.valueOf(Boolean.TRUE.equals(config.getStarttlsEnable())));
+        props.put("mail.smtp.timeout", "5000");
+        props.put("mail.smtp.connectiontimeout", "5000");
+        return sender;
     }
 
     /**

@@ -110,23 +110,20 @@ export default {
   },
   
   methods: {
-    loadUserInfo() {
-      const auth = useAuthStore()
+    async loadUserInfo() {
       const token = uni.getStorageSync('bf_token')
-      if (token) {
-        uni.request({
-          url: api.baseUrl + '/api/auth/me',
-          header: { Authorization: `Bearer ${token}` },
-          success: (res) => {
-            if (res.statusCode === 200 && res.data.code === 200 && res.data.data) {
-              this.userInfo = {
-                nickname: res.data.data.username,
-                phone: res.data.data.phone,
-                avatar: res.data.data.avatar
-              }
-            }
+      if (!token) return
+      try {
+        const res = await api.auth.me()
+        if (res.code === 200 && res.data) {
+          this.userInfo = {
+            nickname: res.data.username,
+            phone: res.data.phone,
+            avatar: res.data.avatar
           }
-        })
+        }
+      } catch (e) {
+        // 请求层已提示
       }
     },
     

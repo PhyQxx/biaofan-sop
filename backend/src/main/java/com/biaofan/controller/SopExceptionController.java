@@ -2,12 +2,14 @@ package com.biaofan.controller;
 
 import com.biaofan.dto.Result;
 import com.biaofan.entity.SopException;
+import com.biaofan.service.AiRateLimitService;
+import com.biaofan.service.SopAiAssistService;
 import com.biaofan.service.SopExceptionService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -25,7 +27,8 @@ import java.util.Map;
 public class SopExceptionController {
 
     private final SopExceptionService exceptionService;
-    private final com.biaofan.service.SopAiAssistService aiAssistService;
+    private final SopAiAssistService aiAssistService;
+    private final AiRateLimitService aiRateLimitService;
 
     /**
      * 上报执行异常
@@ -41,14 +44,25 @@ public class SopExceptionController {
     public Result<SopException> report(
             @PathVariable Long executionId,
             @AuthenticationPrincipal Long userId,
-            @RequestBody Map<String, String> body) {
+            @RequestBody(required = false) Map<String, Object> body) {
         try {
-            String type = body.get("type");
-            String description = body.get("description");
-            SopException ex = exceptionService.reportException(userId, executionId, type, description);
+            String type = body != null && body.get("type") != null ? body.get("type").toString() : null;
+            String description = body != null && body.get("description") != null ? body.get("description").toString() : null;
+            Integer stepIndex = body != null && body.get("stepIndex") instanceof Number n ? n.intValue() : null;
+            List<String> imageUrls = new ArrayList<>();
+            if (body != null && body.get("imageUrls") instanceof List<?> list) {
+                list.forEach(item -> { if (item != null) imageUrls.add(item.toString()); });
+            } else if (body != null && body.get("photoUrls") instanceof List<?> list) {
+                list.forEach(item -> { if (item != null) imageUrls.add(item.toString()); });
+            } else if (body != null && body.get("photoUrl") != null) {
+                for (String url : body.get("photoUrl").toString().split(",")) {
+                    if (!url.isBlank()) imageUrls.add(url.trim());
+                }
+            }
+            SopException ex = exceptionService.reportException(userId, executionId, type, description, stepIndex, imageUrls);
             return Result.ok(ex);
         } catch (RuntimeException e) {
-            return Result.fail(400, e.getMessage());
+            return Result.fail(e, 400);
         }
     }
 
@@ -69,43 +83,56 @@ public class SopExceptionController {
     }
 
     /**
+     * 获取当前用户可处理的异常（SOP 由其创建，或所在组织由其担任管理员）
+     *
+     * @param status 可选的异常状态过滤（pending/resolved）
+     * @param userId 当前登录用户ID
+     * @return 异常视图列表（含 SOP 标题与人员昵称）
+     */
+    @GetMapping("/manage")
+    public Result<List<com.biaofan.dto.ExceptionView>> manageable(
+            @RequestParam(required = false) String status,
+            @AuthenticationPrincipal Long userId) {
+        return Result.ok(exceptionService.getManageableExceptions(userId, status));
+    }
+
+    /**
      * 标记异常已处理
-     * <p>管理员将异常标记为已处理，需填写处理说明。仅管理员可操作。</p>
+     * <p>SOP 创建者、所在组织管理员或平台管理员可操作，需填写处理说明。</p>
      *
      * @param id     异常记录ID
-     * @param userId 当前登录用户ID（应为管理员）
+     * @param userId 当前登录用户ID
      * @param body   请求体，包含resolution（处理说明）
      * @return 操作结果
      */
-    /** 标记异常已处理 - 仅管理员可操作 */
-    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/{id}/resolve")
     public Result<Void> resolve(
             @PathVariable Long id,
             @AuthenticationPrincipal Long userId,
-            @RequestBody Map<String, String> body) {
+            @RequestBody(required = false) Map<String, String> body) {
         try {
-            // H-06: 管理员权限校验由 SecurityConfig 中 /api/admin/** 的 hasRole("ADMIN") 保证
-            // 此接口移至 /api/admin/ 路径下，此处保留但加权限提示
-            String resolution = body.get("resolution");
+            String resolution = body != null ? body.get("resolution") : null;
             exceptionService.resolve(id, userId, resolution);
             return Result.ok();
         } catch (RuntimeException e) {
-            return Result.fail(400, e.getMessage());
+            return Result.fail(e, 400);
         }
     }
 
     /**
-     * 获取 AI 诊断结果
+     * 获取 AI 诊断结果（上报人、执行人或可处理人可调用）
      */
     @PostMapping("/{id}/diagnose")
     public Result<String> diagnose(
             @PathVariable Long id,
             @AuthenticationPrincipal Long userId) {
+        if (aiRateLimitService.isLimited(userId)) {
+            return Result.fail(429, "AI 请求过于频繁，请稍后再试");
+        }
         try {
             return Result.ok(aiAssistService.diagnoseException(userId, id));
         } catch (RuntimeException e) {
-            return Result.fail(400, e.getMessage());
+            return Result.fail(e, 400);
         }
     }
 }

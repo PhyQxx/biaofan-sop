@@ -3,6 +3,9 @@ package com.biaofan.service;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.biaofan.entity.MarketplaceTemplate;
 
+import java.util.List;
+import java.util.Map;
+
 /**
  * 模板市场服务接口
  * 提供SOP模板的浏览、使用、收藏、评价、审核等功能
@@ -26,6 +29,13 @@ public interface MarketplaceService {
      * @return 模板详情
      */
     MarketplaceTemplate getTemplateDetail(String templateId, String userId);
+
+    /**
+     * 模板的步骤预览（序号 + 标题 + 说明），解析自模板关联的 SOP 内容
+     * @param templateId 模板ID
+     * @return 步骤列表
+     */
+    List<Map<String, Object>> getTemplateSteps(String templateId);
 
     /**
      * 使用模板创建我的SOP
@@ -66,6 +76,14 @@ public interface MarketplaceService {
      * @return 收藏的模板分页列表
      */
     IPage<MarketplaceTemplate> getFavorites(String userId, int page, int pageSize);
+
+    /**
+     * 当前用户是否已评价过该模板
+     * @param templateId 模板ID
+     * @param userId 用户ID
+     * @return 是否已评价
+     */
+    boolean hasReviewed(String templateId, String userId);
 
     /**
      * 提交模板待审核

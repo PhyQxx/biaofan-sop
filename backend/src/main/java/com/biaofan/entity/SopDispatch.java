@@ -18,6 +18,8 @@ public class SopDispatch {
     private Long templateId;  // SOP模板ID
     private String templateIds; // JSON array of SOP IDs (批量分发)
     private String assigneeIds; // JSON array of user IDs
+    private Long assigneeId;     // 被指派人用户ID（与 executionId 一一对应）
+    private Long executionId;   // 派发生成的执行单ID
     private Long dispatcherId;   // 分发人ID
     private String status;     // pending / distributed / completed
     private LocalDateTime dispatchedAt;

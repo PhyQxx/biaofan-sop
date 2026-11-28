@@ -1,6 +1,8 @@
 package com.biaofan.service;
 
+import com.biaofan.dto.DispatchView;
 import com.biaofan.entity.SopDispatch;
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -13,15 +15,23 @@ public interface SopDispatchService {
      * @param dispatcherId 分发者用户ID
      * @param templateIds 要分发的SOP模板ID列表
      * @param assigneeIds 被分发用户ID列表
+     * @param deadline 截止时间（可为空，表示不限时）
      * @return 分发记录列表
      */
-    List<SopDispatch> batchDispatch(Long dispatcherId, List<Long> templateIds, List<Long> assigneeIds);
+    List<SopDispatch> batchDispatch(Long dispatcherId, List<Long> templateIds, List<Long> assigneeIds,
+                                    LocalDateTime deadline);
 
     /**
-     * 获取当前用户的分发记录
-     * 包括：我分发给别人的记录，以及别人分发给我的记录
-     * @param userId 用户ID
-     * @return 分发记录列表
+     * 获取当前用户发起的派发（含执行单的实时状态）
+     * @param userId 用户ID（派发人）
+     * @return 派发记录列表
      */
-    List<SopDispatch> getMyDispatches(Long userId);
+    List<DispatchView> getMyDispatches(Long userId);
+
+    /**
+     * 获取派发给当前用户的任务（含执行单的实时状态）
+     * @param userId 用户ID（被指派人）
+     * @return 派发记录列表
+     */
+    List<DispatchView> getReceivedDispatches(Long userId);
 }

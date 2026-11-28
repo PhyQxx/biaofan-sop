@@ -208,12 +208,13 @@ const fetchDetail = async () => {
   loading.value = true
   try {
     const res = await getTemplateDetail(templateId.value)
-    if (res.success) {
-      template.value = res.data?.template || res.data
-      steps.value = res.data?.steps || template.value?.steps || []
-      isFavorited.value = res.data?.isFavorited || false
-      hasReviewed.value = res.data?.hasReviewed || false
-      useForm.value.sop_name = (template.value as Template)?.title || ''
+    // 字段已在 api 层统一转成驼峰
+    if (res.success && res.data) {
+      template.value = res.data
+      steps.value = res.data.steps || []
+      isFavorited.value = res.data.isFavorited
+      hasReviewed.value = res.data.hasReviewed
+      useForm.value.sop_name = res.data.title || ''
     }
   } catch (e) {
     ElMessage.error('加载模板详情失败')

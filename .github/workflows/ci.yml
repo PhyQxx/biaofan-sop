@@ -1,0 +1,55 @@
+# 标帆 SOP CI：后端测试 + PC 类型检查与构建 + 移动端构建
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    name: Backend（Java 17 / Maven）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: 测试
+        run: mvn -B test --f backend/pom.xml
+
+  frontend:
+    name: Frontend（Node 22 / Vue3 TS）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 安装依赖
+        run: npm ci --ignore-scripts
+        working-directory: frontend
+      - name: 类型检查与构建
+        run: npm run build
+        working-directory: frontend
+
+  mobile:
+    name: Mobile（Node 22 / UniApp H5）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: 安装依赖
+        run: npm ci --ignore-scripts
+        working-directory: mobile
+      - name: H5 构建
+        run: npm run build:h5
+        working-directory: mobile

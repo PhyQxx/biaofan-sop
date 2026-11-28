@@ -40,49 +40,49 @@ export const useSopStore = defineStore('sop', () => {
    * 创建新的 SOP
    */
   async function createSop(data: Record<string, unknown>, orgId?: number | null) {
-    return request.post('/sop', data, { params: { orgId } })
+    return request.post<unknown, ApiResponse<{ id: number }>>('/sop', data, { params: { orgId } })
   }
 
   /**
    * 更新指定 SOP
    */
   async function updateSop(id: number, data: Record<string, unknown>) {
-    return request.put(`/sop/${id}`, data)
+    return request.put<unknown, ApiResponse<void>>(`/sop/${id}`, data)
   }
 
   /**
    * 删除指定 SOP
    */
   async function deleteSop(id: number) {
-    return request.delete(`/sop/${id}`)
+    return request.delete<unknown, ApiResponse<void>>(`/sop/${id}`)
   }
 
   /**
    * 发布指定 SOP (仅限个人空间)
    */
   async function publishSop(id: number) {
-    return request.post(`/sop/${id}/publish`)
+    return request.post<unknown, ApiResponse<void>>(`/sop/${id}/publish`)
   }
 
   /**
    * 提交审核 (组织 SOP)
    */
   async function submitSopReview(id: number) {
-    return request.post(`/sop/${id}/submit`)
+    return request.post<unknown, ApiResponse<void>>(`/sop/${id}/submit`)
   }
 
   /**
    * 审核通过 (管理员)
    */
   async function approveSop(id: number, comment?: string) {
-    return request.post(`/sop/${id}/approve`, { comment })
+    return request.post<unknown, ApiResponse<void>>(`/sop/${id}/approve`, { comment })
   }
 
   /**
    * 审核驳回 (管理员)
    */
   async function rejectSop(id: number, comment?: string) {
-    return request.post(`/sop/${id}/reject`, { comment })
+    return request.post<unknown, ApiResponse<void>>(`/sop/${id}/reject`, { comment })
   }
 
   /**
@@ -98,12 +98,29 @@ export const useSopStore = defineStore('sop', () => {
     return request.get(`/schedule/tasks/${sopId}`)
   }
 
-  async function saveScheduleTask(sopId: number, cronExpression: string) {
-    return request.post('/schedule/tasks', { sopId, cronExpression })
+  async function saveScheduleTask(sopId: number, cronExpression: string, assigneeIds?: number[]) {
+    return request.post('/schedule/tasks', { sopId, cronExpression, assigneeIds })
   }
 
   async function deleteScheduleTask(sopId: number) {
     return request.delete(`/schedule/tasks/${sopId}`)
+  }
+
+  // ==================== 回收站（4.8） ====================
+
+  /** 我创建的、已软删除的 SOP */
+  async function fetchRecycleBin() {
+    return request.get('/sop/recycle-bin')
+  }
+
+  /** 回收站恢复 */
+  async function restoreFromRecycleBin(id: number) {
+    return request.post(`/sop/${id}/restore`)
+  }
+
+  /** 回收站彻底删除 */
+  async function purgeFromRecycleBin(id: number) {
+    return request.delete(`/sop/${id}/purge`)
   }
 
   async function toggleScheduleTask(id: number, enabled: number) {
@@ -117,6 +134,7 @@ export const useSopStore = defineStore('sop', () => {
   return {
     sops, total, fetchMySops, getSopById, createSop, updateSop, deleteSop, publishSop,
     submitSopReview, approveSop, rejectSop, fetchPendingApprovals,
-    getScheduleTask, saveScheduleTask, deleteScheduleTask, toggleScheduleTask, getMyScheduleTasks
+    getScheduleTask, saveScheduleTask, deleteScheduleTask, toggleScheduleTask, getMyScheduleTasks,
+    fetchRecycleBin, restoreFromRecycleBin, purgeFromRecycleBin
   }
 })

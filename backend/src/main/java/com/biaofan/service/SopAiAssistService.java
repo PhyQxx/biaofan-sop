@@ -67,6 +67,16 @@ public interface SopAiAssistService {
     String getOrgQa(Long userId, Long orgId, String question);
 
     /**
+     * 组织级智能 Q&A 流式版（4.5）：先做知识检索，再流式生成回答
+     * @param userId 用户ID
+     * @param orgId 组织ID
+     * @param question 用户提问
+     * @param emitter SSE 输出通道（delta / done / error 事件）
+     */
+    void getOrgQaStream(Long userId, Long orgId, String question,
+                        org.springframework.web.servlet.mvc.method.annotation.SseEmitter emitter);
+
+    /**
      * AI 异常诊断
      * @param userId 用户ID
      * @param exceptionId 异常记录ID

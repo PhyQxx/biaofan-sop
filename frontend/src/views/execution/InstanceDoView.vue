@@ -26,6 +26,9 @@
           <span class="icon">🤖</span>
           <span class="text">AI 助手</span>
         </button>
+        <button v-if="isOverdue" class="btn-resume" :disabled="resuming" @click="resumeInstance">
+          {{ resuming ? '处理中...' : '申请补做' }}
+        </button>
       </div>
     </header>
 
@@ -279,6 +282,37 @@ const totalSteps = computed(() => steps.value.length || 0)
 const currentStepData = computed(() => steps.value[currentStep.value - 1])
 const progressPercent = computed(() => totalSteps.value ? Math.round((currentStep.value / totalSteps.value) * 100) : 0)
 const isCompleted = computed(() => execution.value?.status === 'completed')
+const isOverdue = computed(() => execution.value?.status === 'overdue')
+const resuming = ref(false)
+
+/**
+ * 逾期后补做：把任务恢复为可执行状态，并顺延补做期限
+ */
+const resumeInstance = async () => {
+  try {
+    await ElMessageBox.confirm(
+      '将把该任务恢复为可执行状态，并顺延补做期限。确定继续吗？',
+      '申请补做',
+      { confirmButtonText: '确认补做', cancelButtonText: '取消', type: 'warning' },
+    )
+  } catch {
+    return
+  }
+  resuming.value = true
+  try {
+    const res: any = await request.post(`/instance/${instanceId}/resume`)
+    if (res.code === 200) {
+      ElMessage.success('已恢复执行')
+      window.location.reload()
+    } else {
+      ElMessage.error(res.message || '操作失败')
+    }
+  } catch (e: unknown) {
+    ElMessage.error(e instanceof Error ? e.message : '操作失败')
+  } finally {
+    resuming.value = false
+  }
+}
 
 const checkData = ref<Record<string, any>>({})
 const completedCheckCount = computed(() => {
@@ -391,6 +425,20 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer) })
 </script>
 
 <style scoped>
+.btn-resume {
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid #FA8C16;
+  border-radius: 16px;
+  background: #FFF7E6;
+  color: #D46B08;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn-resume:disabled { opacity: 0.6; cursor: default; }
+
 .execution-do-page {
   display: flex;
   flex-direction: column;

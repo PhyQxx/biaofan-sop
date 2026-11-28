@@ -4,7 +4,7 @@
     <header class="page-header">
       <div class="header-left">
         <h1>🛠 执行台</h1>
-        <p class="subtitle">监控并完成您的所有标准操作流程</p>
+        <p class="subtitle">周期任务、派发任务与你发起的执行都在这里</p>
       </div>
       <div class="header-right">
         <div class="stats-mini">
@@ -17,13 +17,14 @@
             <span class="label">待开始</span>
           </div>
         </div>
+        <button class="btn-cta header-cta" @click="router.push('/')">＋ 发起执行</button>
       </div>
     </header>
 
     <!-- Navigation Tabs -->
     <nav class="tab-nav">
-      <button 
-        v-for="t in tabs" 
+      <button
+        v-for="t in tabs"
         :key="t.key"
         class="tab-btn"
         :class="{ active: tab === t.key }"
@@ -56,54 +57,61 @@
 
       <!-- Card Grid -->
       <div v-else-if="currentList.length" class="exec-grid">
-        <div 
-          v-for="inst in currentList" 
-          :key="inst.id" 
+        <div
+          v-for="task in currentList"
+          :key="task.key"
           class="glass-card exec-card"
-          :class="inst.status"
-          @click="goExecution(inst)"
+          :class="task.status"
+          @click="openTask(task)"
         >
           <div class="card-top">
-            <span class="category-tag">{{ inst.category || '通用' }}</span>
+            <span class="category-tag">{{ task.category || '通用' }}</span>
             <div class="status-indicator">
               <span class="dot"></span>
-              {{ statusLabel(inst.status) }}
+              {{ statusLabel(task.status) }}
             </div>
           </div>
-          
-          <h3 class="sop-title">{{ inst.sopTitle }}</h3>
-          
+
+          <h3 class="sop-title">{{ task.sopTitle }}</h3>
+
           <div class="card-meta">
             <div class="meta-item">
               <span class="icon">📅</span>
-              <span class="text">{{ formatPeriod(inst) }}</span>
+              <span class="text">{{ task.periodText }}</span>
             </div>
-            <div class="meta-item" v-if="inst.startedAt">
+            <div class="meta-item" v-if="task.startedAt">
               <span class="icon">⏱️</span>
-              <span class="text">已开始 {{ formatDate(inst.startedAt) }}</span>
+              <span class="text">已开始 {{ formatDate(task.startedAt) }}</span>
+            </div>
+            <div class="meta-item" v-if="task.dispatcherName">
+              <span class="icon">👤</span>
+              <span class="text">{{ task.dispatcherName }} 派发</span>
+            </div>
+            <div class="meta-item" v-if="task.deadline && task.status !== 'completed'">
+              <span class="icon">⏰</span>
+              <span class="text">截止 {{ formatDate(task.deadline) }}</span>
             </div>
           </div>
 
-          <!-- Progress (Only for In Progress) -->
           <div class="card-footer">
-            <div class="progress-section" v-if="inst.status === 'in_progress'">
+            <div class="progress-section" v-if="task.status === 'in_progress' || task.status === 'abnormal'">
               <div class="progress-header">
                 <span class="label">完成度</span>
-                <span class="val">{{ inst.currentStep }} / {{ inst.totalSteps }}</span>
+                <span class="val">{{ task.currentStep }} / {{ task.totalSteps }}</span>
               </div>
               <div class="progress-bar-wrap">
-                <div class="progress-bar-fill" :style="{ width: progressWidth(inst) }"></div>
+                <div class="progress-bar-fill" :style="{ width: progressWidth(task) }"></div>
               </div>
             </div>
-            <div class="progress-section" v-else-if="inst.status === 'completed'">
+            <div class="progress-section" v-else-if="task.status === 'completed'">
               <div class="success-seal">已达成 ✓</div>
             </div>
             <div class="progress-section" v-else>
-              <div class="pending-hint">等待开始执行...</div>
+              <div class="pending-hint">{{ task.status === 'overdue' ? '已超过执行期限' : '等待开始执行...' }}</div>
             </div>
 
             <button class="btn-action">
-              {{ inst.status === 'completed' ? '回顾记录' : '立即处理' }}
+              {{ task.status === 'completed' ? '回顾记录' : (task.status === 'abnormal' ? '查看情况' : '立即处理') }}
               <span class="arrow">→</span>
             </button>
           </div>
@@ -119,8 +127,8 @@
           </div>
           <h3>当前列表空空如也</h3>
           <p>{{ emptySubText }}</p>
-          <button v-if="tab === 'pending'" class="btn-cta" @click="router.push('/sop/new')">
-            创建我的第一个 SOP
+          <button v-if="tab === 'pending'" class="btn-cta" @click="router.push('/')">
+            去工作台选择 SOP 执行
           </button>
           <button v-else class="btn-cta-secondary" @click="tab = 'pending'">
             查看待处理任务
@@ -135,20 +143,51 @@
 
 
 /**
- * 现代化执行台列表
- * 采用“玻璃态”设计与卡片式布局，突出执行状态与优先级
+ * 执行台列表
+ * 汇总两类任务，统一以卡片展示：
+ * - 周期实例（/instance/my）：按日 / 周 / 月自动生成的任务
+ * - 执行单（/execution/my）：派发给我的、以及我自己发起的单次执行
  */
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { useAuthStore } from '@/stores/auth'
 import request from '@/api'
+import { getReceivedDispatches, type DispatchView } from '@/api/dispatch'
+
+/** 列表中统一展示的任务卡片 */
+interface TaskCard {
+  key: string
+  kind: 'instance' | 'execution'
+  id: number
+  sopId: number
+  status: string
+  sopTitle: string
+  category: string
+  periodText: string
+  // 派发任务的派发人昵称
+  dispatcherName?: string
+  startedAt?: string | null
+  deadline?: string | null
+  currentStep: number
+  totalSteps: number
+  // 用于判断实例与其执行单是否为同一任务
+  startedAtMs: number
+}
+
+/** 关联字段上线之前激活的实例没有 instanceId，对这部分历史数据按"同一 SOP 的执行单与实例在 2 分钟内先后开始"识别为同一任务 */
+const LINK_WINDOW_MS = 2 * 60 * 1000
+const PAGE_SIZE = 50
 
 const router = useRouter()
-const authStore = useAuthStore()
 
 const loading = ref(true)
-const instances = ref<any[]>([])
+const tasks = ref<TaskCard[]>([])
 const tab = ref('pending')
+
+const pendingList = computed(() => tasks.value.filter(t => t.status === 'pending'))
+// 上报了异常的执行单在处理完成前不能继续，并入"进行中"提示用户
+const inProgressList = computed(() => tasks.value.filter(t => t.status === 'in_progress' || t.status === 'abnormal'))
+const overdueList = computed(() => tasks.value.filter(t => t.status === 'overdue'))
+const completedList = computed(() => tasks.value.filter(t => t.status === 'completed'))
 
 const tabs = computed(() => [
   { key: 'pending', label: '待执行', icon: '📥', count: pendingList.value.length },
@@ -157,13 +196,8 @@ const tabs = computed(() => [
   { key: 'completed', label: '已完成', icon: '✅' }
 ])
 
-const pendingList = computed(() => instances.value.filter(e => e.status === 'pending'))
-const inProgressList = computed(() => instances.value.filter(e => e.status === 'in_progress'))
-const completedList = computed(() => instances.value.filter(e => e.status === 'completed'))
-const overdueList = computed(() => instances.value.filter(e => e.status === 'overdue'))
-
 const currentList = computed(() => {
-  switch(tab.value) {
+  switch (tab.value) {
     case 'pending': return pendingList.value
     case 'in_progress': return inProgressList.value
     case 'overdue': return overdueList.value
@@ -173,18 +207,19 @@ const currentList = computed(() => {
 })
 
 const emptySubText = computed(() => {
-  const map: any = {
-    pending: '暂无待执行任务。发布 SOP 后，系统将根据周期自动为您生成。',
-    in_progress: '当前没有正在执行中的 SOP，开启一个新的流程吧。',
+  const map: Record<string, string> = {
+    pending: '暂无待执行任务。发布 SOP 后，系统会按周期自动生成，也可以在工作台直接发起执行。',
+    in_progress: '当前没有进行中的任务，去工作台发起一个流程吧。',
     overdue: '太棒了！目前没有任何逾期任务。',
-    completed: '您还没有完成过任何 SOP 执行记录。'
+    completed: '你还没有完成过任何 SOP 执行。'
   }
   return map[tab.value]
 })
 
-const statusLabel = (s: string) => ({
-  pending: '等待激活', in_progress: '执行中', completed: '已圆满', overdue: '已逾期'
-} as any)[s] || s
+const STATUS_LABELS: Record<string, string> = {
+  pending: '待开始', in_progress: '进行中', completed: '已完成', overdue: '已逾期', abnormal: '异常处理中'
+}
+const statusLabel = (s: string) => STATUS_LABELS[s] || s
 
 const parseDate = (dateStr: string | null | undefined): Date | null => {
   if (!dateStr || dateStr === 'null' || dateStr === 'undefined') return null
@@ -192,60 +227,127 @@ const parseDate = (dateStr: string | null | undefined): Date | null => {
   return isNaN(d.getTime()) ? null : d
 }
 
-const formatDate = (d: string) => {
+const formatDate = (d?: string | null) => {
   const parsed = parseDate(d)
   if (!parsed) return ''
   return parsed.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
 }
 
-const formatPeriod = (inst: any) => {
-  if (!inst.periodStart || !inst.periodEnd) return '单次执行'
-  const s = parseDate(inst.periodStart)
-  const e = parseDate(inst.periodEnd)
+const formatPeriod = (start?: string | null, end?: string | null) => {
+  const s = parseDate(start)
+  const e = parseDate(end)
   if (!s || !e) return '单次执行'
   const fmt = (d: Date) => `${d.getMonth() + 1}/${d.getDate()}`
   return `${fmt(s)} ~ ${fmt(e)}`
 }
 
-const progressWidth = (inst: any) => {
-  if (!inst.totalSteps) return '0%'
-  return Math.round((inst.currentStep / inst.totalSteps) * 100) + '%'
+const progressWidth = (task: TaskCard) => {
+  if (!task.totalSteps) return '0%'
+  // 执行中 / 异常状态下 currentStep 指向下一个待完成的步骤
+  const done = Math.max(0, task.currentStep - (task.status === 'completed' ? 0 : 1))
+  return Math.round((done / task.totalSteps) * 100) + '%'
 }
 
-const goExecution = (inst: any) => {
-  router.push(`/instance/${inst.id}`)
+const openTask = (task: TaskCard) => {
+  router.push(task.kind === 'instance' ? `/instance/${task.id}` : `/execution/${task.id}`)
 }
 
-onMounted(async () => {
+/** 取出分页接口中的记录数组 */
+const recordsOf = (res: any): any[] => {
+  const data = res?.data
+  if (Array.isArray(data)) return data
+  return Array.isArray(data?.records) ? data.records : []
+}
+
+const loadTasks = async () => {
+  loading.value = true
   try {
-    await authStore.fetchMe()
-    const res: any = await request.get('/instance/my')
-    if (res.code === 200) {
-      instances.value = Array.isArray(res.data?.records) ? res.data.records : []
-      // Bulk fetch SOP info logic (simplified)
-      const sopIds = [...new Set(instances.value.map((e: any) => e.sopId))]
-      const sopMap: Record<number, any> = {}
-      const results = await Promise.all(sopIds.map(id => request.get(`/sop/${id}`).catch(() => null)))
-      results.forEach((r: any) => {
-        if (r?.data) sopMap[r.data.id] = r.data
-      })
-      
-      instances.value.forEach(inst => {
-        const sop = sopMap[inst.sopId]
-        inst.sopTitle = sop?.title || '未命名 SOP'
-        try {
-          const raw = sop?.content
-          inst.totalSteps = JSON.parse(raw || '[]').length
-        } catch { inst.totalSteps = 0 }
-      })
+    const [instRes, execRes] = await Promise.all([
+      request.get('/instance/my', { params: { page: 1, pageSize: PAGE_SIZE } }),
+      request.get('/execution/my', { params: { page: 1, pageSize: PAGE_SIZE } }),
+    ])
+    const instances = recordsOf(instRes)
+    const executions = recordsOf(execRes)
+    // 派发给我的任务：用于在卡片上标注"组织派发"与派发人
+    const dispatchRes = await getReceivedDispatches().catch(() => null)
+    const dispatchedBy = new Map<number, DispatchView>()
+    if (dispatchRes && dispatchRes.code === 200 && Array.isArray(dispatchRes.data)) {
+      dispatchRes.data.forEach((d) => { if (d.executionId) dispatchedBy.set(d.executionId, d) })
     }
+
+    // 并行补全 SOP 标题、分类与步骤数
+    const sopMap: Record<number, any> = {}
+    const sopIds = [...new Set([...instances, ...executions].map((x: any) => x.sopId).filter(Boolean))]
+    await Promise.all(sopIds.map(async (sopId) => {
+      try {
+        const r: any = await request.get(`/sop/${sopId}`)
+        if (r?.code === 200 && r.data) sopMap[sopId] = r.data
+      } catch {
+        // SOP 取不到时卡片上显示占位文案
+      }
+    }))
+
+    const decorate = (x: any, kind: TaskCard['kind'], periodText: string, dispatcherName?: string): TaskCard => {
+      const sop = sopMap[x.sopId]
+      let totalSteps = 0
+      try {
+        totalSteps = sop?.content ? JSON.parse(sop.content).length : 0
+      } catch { totalSteps = 0 }
+      const started = parseDate(x.startedAt)
+      return {
+        key: `${kind}-${x.id}`,
+        kind,
+        id: x.id,
+        sopId: x.sopId,
+        status: x.status,
+        sopTitle: sop?.title || '未命名 SOP',
+        category: sop?.category || '',
+        periodText,
+        dispatcherName,
+        startedAt: x.startedAt,
+        deadline: x.deadline,
+        currentStep: x.currentStep || 0,
+        totalSteps,
+        startedAtMs: started ? started.getTime() : 0,
+      }
+    }
+
+    const instanceCards = instances
+      .filter((i: any) => i.status !== 'cancelled')
+      .map((i: any) => decorate(i, 'instance', formatPeriod(i.periodStart, i.periodEnd)))
+
+    // 周期实例被激活时会生成一条对应的执行单（instanceId 指向该实例），两者是同一个任务，只保留实例卡片
+    const executionCards = executions
+      .filter((e: any) => e.status !== 'cancelled')
+      .filter((e: any) => {
+        if (e.instanceId) return false
+        // 没有关联字段的历史数据按开始时间识别
+        const execStartedAt = parseDate(e.startedAt)?.getTime() ?? 0
+        const linkedToInstance = execStartedAt > 0 && instanceCards.some(
+          i => i.sopId === e.sopId && i.startedAtMs > 0 && Math.abs(i.startedAtMs - execStartedAt) < LINK_WINDOW_MS
+        )
+        return !linkedToInstance
+      })
+      .map((e: any) => {
+        const dispatch = dispatchedBy.get(e.id)
+        return decorate(e, 'execution', dispatch ? '组织派发' : '单次执行', dispatch?.dispatcherName ?? undefined)
+      })
+
+    // 新任务排前面；已结束的排后面
+    const rank = (t: TaskCard) => (t.status === 'completed' ? 1 : 0)
+    tasks.value = [...instanceCards, ...executionCards]
+      .sort((a, b) => rank(a) - rank(b) || b.startedAtMs - a.startedAtMs)
   } finally {
     loading.value = false
   }
-})
+}
+
+onMounted(loadTasks)
 </script>
 
 <style scoped>
+.header-right { display: flex; align-items: center; gap: 16px; }
+.header-cta { margin: 0; }
 .execution-list-page { padding: 0; max-width: 1200px; margin: 0; min-height: auto; }
 
 /* Page Header */

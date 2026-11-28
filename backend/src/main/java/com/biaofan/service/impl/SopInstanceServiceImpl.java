@@ -3,10 +3,12 @@ package com.biaofan.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.biaofan.entity.*;
+import com.biaofan.exception.ForbiddenException;
 import com.biaofan.mapper.*;
 import com.biaofan.service.GamificationService;
 import com.biaofan.service.NotificationService;
 import com.biaofan.service.SopInstanceService;
+import com.biaofan.service.SopVersionService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -34,9 +36,15 @@ public class SopInstanceServiceImpl implements SopInstanceService {
     private final NotificationService notificationService;
     private final GamificationService gamificationService;
     private final ObjectMapper objectMapper;
+    private final SopVersionService versionService;
+
+    /** 逾期任务补做时顺延的期限（天） */
+    private static final int RESUME_GRACE_DAYS = 3;
 
     @Override
     public Page<SopInstance> getMyInstances(Long userId, String status, int page, int pageSize) {
+        if (pageSize > 100) pageSize = 100;
+        if (page < 1) page = 1;
         LambdaQueryWrapper<SopInstance> q = new LambdaQueryWrapper<SopInstance>()
                 .eq(SopInstance::getExecutorId, userId)
                 .orderByDesc(SopInstance::getCreatedAt);
@@ -58,7 +66,65 @@ public class SopInstanceServiceImpl implements SopInstanceService {
     @Override
     public Sop getSopByInstanceId(Long instanceId) {
         SopInstance inst = getInstance(instanceId);
-        return sopMapper.selectById(inst.getSopId());
+        // 内容取实例生成时固化的版本，SOP 之后被修改不影响待执行的实例
+        return versionService.getSopAtVersion(inst.getSopId(), inst.getSopVersion());
+    }
+
+    @Override
+    public SopExecution getLinkedExecution(Long userId, Long instanceId) {
+        return linkedExecution(getInstance(instanceId));
+    }
+
+    /**
+     * 实例对应的执行单：优先按 instance_id 关联查找；
+     * 关联字段上线之前激活的实例没有关联，回退为"该执行人对同一 SOP 最近的一条执行单"
+     */
+    private SopExecution linkedExecution(SopInstance inst) {
+        SopExecution linked = executionMapper.selectOne(
+                new LambdaQueryWrapper<SopExecution>()
+                        .eq(SopExecution::getInstanceId, inst.getId())
+                        .last("LIMIT 1"));
+        if (linked != null) return linked;
+        return executionMapper.selectOne(
+                new LambdaQueryWrapper<SopExecution>()
+                        .eq(SopExecution::getExecutorId, inst.getExecutorId())
+                        .eq(SopExecution::getSopId, inst.getSopId())
+                        .orderByDesc(SopExecution::getCreatedAt)
+                        .last("LIMIT 1"));
+    }
+
+    /**
+     * 逾期后补做：把逾期的实例恢复为可执行状态，并顺延一段补做期限
+     */
+    @Override
+    @Transactional
+    public void resumeInstance(Long userId, Long instanceId) {
+        SopInstance inst = getInstance(instanceId);
+        if (!inst.getExecutorId().equals(userId)) throw new ForbiddenException("无权操作");
+        if (!"overdue".equals(inst.getStatus())) {
+            throw new RuntimeException("只有已逾期的任务可以补做");
+        }
+        SopExecution linked = linkedExecution(inst);
+        LocalDateTime graceDeadline = LocalDateTime.now().plusDays(RESUME_GRACE_DAYS);
+
+        // 逾期检测按 periodEnd 判断，补做需要顺延它
+        inst.setPeriodEnd(graceDeadline);
+        // 已激活过的实例直接回到进行中；尚未激活的回到待执行，由执行页激活
+        inst.setStatus(linked == null ? "pending" : "in_progress");
+        inst.setUpdatedAt(LocalDateTime.now());
+        instanceMapper.updateById(inst);
+
+        if (linked != null) {
+            linked.setStatus("in_progress");
+            linked.setDeadline(graceDeadline);
+            linked.setUpdatedAt(LocalDateTime.now());
+            executionMapper.updateById(linked);
+        }
+
+        Sop sop = sopMapper.selectById(inst.getSopId());
+        notificationService.createAndDispatch(userId, "execution_resumed", "任务已恢复执行",
+                "逾期的任务《" + (sop != null ? sop.getTitle() : "") + "》已恢复，请在 " + graceDeadline.toLocalDate() + " 前完成。",
+                "instance", inst.getId());
     }
 
     @Override
@@ -75,12 +141,15 @@ public class SopInstanceServiceImpl implements SopInstanceService {
         instanceMapper.updateById(inst);
 
         SopExecution exec = new SopExecution();
+        exec.setInstanceId(instanceId); // 与实例建立关联
         exec.setOrgId(inst.getOrgId()); // Set OrgId
         exec.setSopId(inst.getSopId());
         exec.setSopVersion(inst.getSopVersion());
         exec.setExecutorId(userId);
         exec.setStatus("in_progress");
         exec.setCurrentStep(1);
+        // 执行单的截止时间取实例的周期结束时间，用于逾期检测
+        exec.setDeadline(inst.getPeriodEnd());
         exec.setStartedAt(LocalDateTime.now());
         exec.setCreatedAt(LocalDateTime.now());
         exec.setUpdatedAt(LocalDateTime.now());
@@ -101,23 +170,35 @@ public class SopInstanceServiceImpl implements SopInstanceService {
     public boolean completeStep(Long userId, Long instanceId, int stepIndex, String notes,
                                  Map<String, Object> checkData, String guidance, String imageUrl) {
         SopInstance inst = getInstance(instanceId);
-        if (!inst.getExecutorId().equals(userId)) throw new RuntimeException("无权操作");
+        if (!inst.getExecutorId().equals(userId)) throw new ForbiddenException("无权操作");
         if (!"in_progress".equals(inst.getStatus())) throw new RuntimeException("实例状态不允许操作");
 
         Sop sop = sopMapper.selectById(inst.getSopId());
         if (sop == null) throw new RuntimeException("SOP已删除");
-        List<?> steps = parseJson(sop.getContent(), List.class);
+        List<?> steps = parseJson(versionService.resolveContent(inst.getSopId(), inst.getSopVersion()), List.class);
+        if (steps == null) steps = Collections.emptyList();
         if (stepIndex < 1 || stepIndex > steps.size()) throw new RuntimeException("步骤序号无效: " + stepIndex);
 
-        SopExecution latestExec = getLatestExecution(userId, inst.getSopId());
+        SopExecution latestExec = linkedExecution(inst);
         if (latestExec == null) throw new RuntimeException("无执行记录");
+        if ("overdue".equals(latestExec.getStatus())) {
+            throw new RuntimeException("任务已逾期，不能继续打卡，可以先申请补做");
+        }
+        if ("completed".equals(latestExec.getStatus()) || "cancelled".equals(latestExec.getStatus())) {
+            throw new RuntimeException("任务已结束，不能再打卡");
+        }
         
         ExecutionStepRecord existing = stepRecordMapper.selectOne(
             new LambdaQueryWrapper<ExecutionStepRecord>()
                 .eq(ExecutionStepRecord::getExecutionId, latestExec.getId())
                 .eq(ExecutionStepRecord::getStepIndex, stepIndex)
         );
+        // 同一步骤重复提交视为成功
         if (existing != null) return stepIndex >= steps.size();
+
+        // 步骤须按顺序完成：进行中的实例 currentStep 即下一个待完成的步骤
+        int expectedStep = inst.getCurrentStep() == null || inst.getCurrentStep() < 1 ? 1 : inst.getCurrentStep();
+        if (stepIndex != expectedStep) throw new RuntimeException("请按顺序完成步骤");
 
         ExecutionStepRecord record = new ExecutionStepRecord();
         record.setExecutionId(latestExec.getId());
@@ -129,6 +210,7 @@ public class SopInstanceServiceImpl implements SopInstanceService {
         record.setCompletedAt(LocalDateTime.now());
         record.setNotes(notes);
         record.setGuidance(guidance);
+        record.setImageUrl(imageUrl);
         if (checkData != null) {
             try { record.setCheckData(objectMapper.writeValueAsString(checkData)); } catch (Exception e) { record.setCheckData("{}"); }
         }
@@ -161,33 +243,61 @@ public class SopInstanceServiceImpl implements SopInstanceService {
         return completed;
     }
 
+    /**
+     * 结束实例
+     * 步骤已全部完成时按正常完成处理并发放奖励；仍有未完成步骤时视为提前终止（cancelled），不计完成、不发放奖励。
+     * 已结束的实例重复调用不产生任何变更。
+     */
     @Override
     @Transactional
     public void finishInstance(Long userId, Long instanceId) {
         SopInstance inst = getInstance(instanceId);
-        if (!inst.getExecutorId().equals(userId)) throw new RuntimeException("无权操作");
-        if ("completed".equals(inst.getStatus())) return;
-        
-        inst.setStatus("completed");
-        inst.setCompletedAt(LocalDateTime.now());
-        inst.setUpdatedAt(LocalDateTime.now());
-        instanceMapper.updateById(inst);
+        if (!inst.getExecutorId().equals(userId)) throw new ForbiddenException("无权操作");
+        if ("completed".equals(inst.getStatus()) || "cancelled".equals(inst.getStatus())) return;
 
         Sop sop = sopMapper.selectById(inst.getSopId());
-        notificationService.createAndDispatch(userId, "execution_completed", "SOP 执行完成",
-                "SOP《" + (sop != null ? sop.getTitle() : "") + "》已标记完成！", "sop", inst.getSopId());
+        List<?> steps = sop != null ? parseJson(versionService.resolveContent(inst.getSopId(), inst.getSopVersion()), List.class) : null;
+        int totalSteps = steps != null ? steps.size() : 0;
+        SopExecution latestExec = linkedExecution(inst);
+        Long doneSteps = latestExec == null ? 0L : stepRecordMapper.selectCount(
+                new LambdaQueryWrapper<ExecutionStepRecord>().eq(ExecutionStepRecord::getExecutionId, latestExec.getId()));
+        boolean allStepsDone = totalSteps > 0 && doneSteps != null && doneSteps >= totalSteps;
 
-        gamificationService.onExecutionCompleted(userId, inst.getOrgId(), inst.getSopId());
+        LocalDateTime now = LocalDateTime.now();
+        String sopTitle = sop != null ? sop.getTitle() : "已删除SOP";
+        if (allStepsDone) {
+            inst.setStatus("completed");
+            notificationService.createAndDispatch(userId, "execution_completed", "SOP 执行完成",
+                    "您执行的 SOP《" + sopTitle + "》已全部完成！", "sop", inst.getSopId());
+            gamificationService.onExecutionCompleted(userId, inst.getOrgId(), inst.getSopId());
+        } else {
+            inst.setStatus("cancelled");
+            notificationService.createAndDispatch(userId, "execution_cancelled", "SOP 执行已终止",
+                    "SOP《" + sopTitle + "》在步骤未全部完成的情况下被终止。", "sop", inst.getSopId());
+        }
+        inst.setCompletedAt(now);
+        inst.setUpdatedAt(now);
+        instanceMapper.updateById(inst);
+
+        // 关联的执行单同步结束状态
+        if (latestExec != null && !"completed".equals(latestExec.getStatus())) {
+            latestExec.setStatus(inst.getStatus());
+            latestExec.setCompletedAt(now);
+            latestExec.setUpdatedAt(now);
+            executionMapper.updateById(latestExec);
+        }
     }
 
     @Override
     @Transactional
     public int undoLastStep(Long userId, Long instanceId) {
         SopInstance inst = getInstance(instanceId);
-        if (!inst.getExecutorId().equals(userId)) throw new RuntimeException("无权操作");
+        if (!inst.getExecutorId().equals(userId)) throw new ForbiddenException("无权操作");
         if (!"in_progress".equals(inst.getStatus())) throw new RuntimeException("当前状态不允许撤销");
+        // 尚无已完成的步骤
+        if (inst.getCurrentStep() == null || inst.getCurrentStep() <= 1) return 0;
 
-        SopExecution latestExec = getLatestExecution(userId, inst.getSopId());
+        SopExecution latestExec = linkedExecution(inst);
         if (latestExec == null) return 0;
 
         ExecutionStepRecord lastRecord = stepRecordMapper.selectOne(
@@ -200,12 +310,12 @@ public class SopInstanceServiceImpl implements SopInstanceService {
 
         int undoneStepIndex = lastRecord.getStepIndex();
         stepRecordMapper.deleteById(lastRecord.getId());
-        int newStep = Math.max(1, undoneStepIndex - 1);
-        inst.setCurrentStep(newStep);
+        // 被撤销的步骤重新成为当前步骤
+        inst.setCurrentStep(undoneStepIndex);
         inst.setUpdatedAt(LocalDateTime.now());
         instanceMapper.updateById(inst);
 
-        latestExec.setCurrentStep(newStep);
+        latestExec.setCurrentStep(undoneStepIndex);
         latestExec.setUpdatedAt(LocalDateTime.now());
         executionMapper.updateById(latestExec);
 
@@ -219,7 +329,8 @@ public class SopInstanceServiceImpl implements SopInstanceService {
         List<Sop> publishedSops = sopMapper.selectList(
                 new LambdaQueryWrapper<Sop>()
                         .eq(Sop::getStatus, "published")
-                        .in(Sop::getCategory, "daily", "weekly", "monthly", "yearly"));
+                        // 执行周期驱动周期实例生成（4.3 拆分后 category 为业务分类）
+                        .in(Sop::getPeriod, "daily", "weekly", "monthly", "yearly"));
 
         for (Sop sop : publishedSops) {
             generateForSop(sop, today);
@@ -227,7 +338,7 @@ public class SopInstanceServiceImpl implements SopInstanceService {
     }
 
     private void generateForSop(Sop sop, LocalDate date) {
-        String category = sop.getCategory();
+        String category = sop.getPeriod() != null ? sop.getPeriod() : sop.getCategory();
         LocalDateTime periodStart;
         LocalDateTime periodEnd;
 
@@ -275,15 +386,6 @@ public class SopInstanceServiceImpl implements SopInstanceService {
             notificationService.createAndDispatch(inst.getExecutorId(), "execution_overdue", "SOP 执行逾期",
                     "SOP《" + (sop != null ? sop.getTitle() : "（已删除）") + "》已超过执行期限", "sop", inst.getSopId());
         }
-    }
-
-    private SopExecution getLatestExecution(Long userId, Long sopId) {
-        return executionMapper.selectOne(
-                new LambdaQueryWrapper<SopExecution>()
-                        .eq(SopExecution::getExecutorId, userId)
-                        .eq(SopExecution::getSopId, sopId)
-                        .orderByDesc(SopExecution::getCreatedAt)
-                        .last("LIMIT 1"));
     }
 
     private String categoryLabel(String category) {

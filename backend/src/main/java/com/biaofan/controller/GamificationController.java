@@ -61,9 +61,10 @@ public class GamificationController {
     /**
      * 获取积分排行榜
      * @param period 周期：day、week、month、all（可选）
-     * @param orgId 组织ID（可选）
+     * @param orgId 组织ID（可选，传入时须为该组织成员）
      * @return 排行榜列表
      */
+    @com.biaofan.constant.annotation.CheckOrg
     @GetMapping("/leaderboard")
     public Result<List<Map<String, Object>>> leaderboard(
             @RequestParam(required = false) String period,
@@ -73,9 +74,10 @@ public class GamificationController {
 
     /**
      * 获取排行榜概览
-     * @param orgId 组织ID（可选）
+     * @param orgId 组织ID（可选，传入时须为该组织成员）
      * @return 当前周期冠军及统计数据
      */
+    @com.biaofan.constant.annotation.CheckOrg
     @GetMapping("/leaderboard/overview")
     public Result<Map<String, Object>> leaderboardOverview(
             @RequestParam(required = false) Long orgId) {
@@ -159,9 +161,10 @@ public class GamificationController {
 
     /**
      * 获取等级排行榜
-     * @param orgId 组织ID（可选）
+     * @param orgId 组织ID（可选，传入时须为该组织成员）
      * @return 按等级排序的用户排名
      */
+    @com.biaofan.constant.annotation.CheckOrg
     @GetMapping("/level-ranking")
     public Result<List<Map<String, Object>>> levelRanking(
             @RequestParam(required = false) Long orgId) {

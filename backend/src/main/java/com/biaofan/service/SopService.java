@@ -1,5 +1,6 @@
 package com.biaofan.service;
 
+import java.util.List;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.biaofan.entity.Sop;
 import com.biaofan.dto.SopRequest;
@@ -17,7 +18,7 @@ public interface SopService {
      * @param size 每页数量
      * @return SOP分页列表
      */
-    IPage<Sop> getMySops(Long userId, Long orgId, int page, int size);
+    IPage<Sop> getMySops(Long userId, Long orgId, int page, int size, String keyword, String category, String status);
 
     /**
      * 根据ID获取SOP详情
@@ -88,6 +89,21 @@ public interface SopService {
      * @param comment 审核意见
      */
     void reject(Long id, Long reviewerId, String comment);
+
+    /**
+     * 回收站：当前用户创建的、已软删除的 SOP 列表（4.8）
+     */
+    List<Sop> getRecycleBin(Long userId);
+
+    /**
+     * 回收站恢复（仅 SOP 创建者）
+     */
+    void restoreFromRecycleBin(Long userId, Long sopId);
+
+    /**
+     * 回收站彻底删除（仅 SOP 创建者；删除关联的版本 / 任务 / 草稿等记录）
+     */
+    void purgeFromRecycleBin(Long userId, Long sopId);
 
     /**
      * 将个人 SOP 转移到组织

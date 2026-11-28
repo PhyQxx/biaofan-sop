@@ -26,10 +26,7 @@
         @click="handleNotification(item)"
       >
         <view class="notif-icon">
-          <text v-if="getNotifIcon(item.type) === 'task'" class="icon-text">📋</text>
-          <text v-else-if="getNotifIcon(item.type) === 'alert'" class="icon-text">🚨</text>
-          <text v-else-if="getNotifIcon(item.type) === 'exception'" class="icon-text">⚠️</text>
-          <text v-else class="icon-text">🔔</text>
+          <text class="icon-text">{{ metaOf(item.type).icon }}</text>
         </view>
 
         <view class="notif-content">
@@ -44,12 +41,14 @@
             如果未来需要支持富文本显示，请确保后端返回的内容已经过严格过滤。
           -->
           <view class="notif-body">{{ item.content }}</view>
-          <view class="notif-action" v-if="item.actionUrl">
-            <text>点击查看 ></text>
-          </view>
+          <view class="notif-type">{{ metaOf(item.type).label }}</view>
         </view>
 
         <view class="unread-dot" v-if="!item.isRead"></view>
+      </view>
+
+      <view class="load-more" v-if="hasMore" @click="loadMore">
+        <text>{{ loading ? '加载中...' : '加载更多' }}</text>
       </view>
     </scroll-view>
   </view>
@@ -60,74 +59,158 @@
 
 /**
  * 移动端通知列表页
- * - 显示通知图标（任务/告警/异常）
- * - 未读红点标记，点击标记已读
- * - 全部标为已读功能
+ * - 分页加载（后端返回 { records, total }）
+ * - 通知类型与后端各处发送时使用的 type 保持一致
+ * - 点击标记已读，并跳转到对应的执行任务
  */
-import api from '../../api'
+import api, { recordsOf } from '../../api'
 import { relativeTime } from '../../common/utils'
+
+const PAGE_SIZE = 20
+
+/** 通知类型：图标与文案 */
+const TYPE_META = {
+  execution_assigned: { icon: '📥', label: '任务派发' },
+  execution_started: { icon: '▶️', label: '开始执行' },
+  execution_completed: { icon: '✅', label: '执行完成' },
+  execution_cancelled: { icon: '⏹️', label: '执行终止' },
+  execution_overdue: { icon: '🔴', label: '执行逾期' },
+  execution_resumed: { icon: '▶️', label: '恢复执行' },
+  schedule_triggered: { icon: '⏰', label: '定时提醒' },
+  step_completed: { icon: '✔️', label: '步骤完成' },
+  exception_reported: { icon: '⚠️', label: '异常上报' },
+  exception_resolved: { icon: '🔧', label: '异常处理' },
+  sop_review_requested: { icon: '📝', label: '审核申请' },
+  badge_unlocked: { icon: '🏅', label: '获得勋章' },
+  image_verification_failed: { icon: '📷', label: '照片验证' },
+  sop_approved: { icon: '👍', label: '审核通过' },
+  sop_rejected: { icon: '✋', label: '审核驳回' },
+  org_member_role_changed: { icon: '🎖️', label: '角色变更' },
+  org_member_removed: { icon: '🚪', label: '移出组织' },
+  org_ownership_transferred: { icon: '👑', label: '所有权转让' },
+  org_join_requested: { icon: '🔑', label: '加入申请' },
+  org_join_approved: { icon: '✅', label: '申请通过' },
+  org_join_rejected: { icon: '❌', label: '申请驳回' }
+}
+const DEFAULT_META = { icon: '🔔', label: '通知' }
+
+/** 与执行相关、但来源只记录了 SOP 的通知：点击后尝试打开对应的未完成任务 */
+const TASK_RELATED_TYPES = [
+  'execution_started', 'execution_completed', 'execution_cancelled', 'execution_overdue',
+  'execution_resumed', 'schedule_triggered', 'step_completed', 'exception_reported', 'exception_resolved'
+]
 
 export default {
   data() {
     return {
       notifications: [],
+      page: 1,
+      hasMore: false,
+      loading: false,
       refreshing: false
     }
   },
 
   onShow() {
+    this.page = 1
     this.loadNotifications()
   },
 
   onPullDownRefresh() {
+    this.page = 1
     this.loadNotifications()
   },
 
   methods: {
     async loadNotifications() {
+      this.loading = true
       try {
-        const res = await api.notification.list()
-        this.notifications = res.data || []
+        const res = await api.notification.list(this.page, PAGE_SIZE)
+        const list = recordsOf(res)
+        this.notifications = this.page === 1 ? list : this.notifications.concat(list)
+        const total = res.data && typeof res.data.total === 'number' ? res.data.total : this.notifications.length
+        this.hasMore = this.notifications.length < total
       } catch (e) {
         console.error('加载通知失败:', e)
       } finally {
         uni.stopPullDownRefresh()
         this.refreshing = false
+        this.loading = false
       }
+    },
+
+    loadMore() {
+      if (this.hasMore && !this.loading) {
+        this.page += 1
+        this.loadNotifications()
+      }
+    },
+
+    metaOf(type) {
+      return TYPE_META[type] || DEFAULT_META
     },
 
     async handleNotification(item) {
       if (!item.isRead) {
         try {
           await api.notification.markRead(item.id)
-          item.isRead = true
+          item.isRead = 1
         } catch (e) {
-          console.error('标记已读失败:', e)
+          // 标记失败不阻断跳转
         }
+      }
+      const sourceId = item.sourceId
+      if (!sourceId) return
+
+      // 来源直接是执行单
+      if (item.sourceType === 'execution') {
+        uni.navigateTo({ url: `/pages/execute/execute?executionId=${sourceId}` })
+        return
       }
 
-      // item.instanceId 和 item.sopId 由后端通知数据填充
-      // 如果没有这两个字段，则用 sourceId 作为 instanceId尝试加载
-      if (item.sourceType === 'execution' || item.sourceType === 'instance') {
-        const instanceId = item.instanceId || item.sourceId
-        if (instanceId) {
-          if (item.sopId) {
-            uni.navigateTo({ url: `/pages/execute/execute?instanceId=${instanceId}&sopId=${item.sopId}` })
+      // 来源是周期实例
+      if (item.sourceType === 'instance') {
+        uni.navigateTo({ url: `/pages/execute/execute?instanceId=${sourceId}` })
+        return
+      }
+
+      // 来源是 SOP：找到我对该 SOP 的未完成任务
+      if (TASK_RELATED_TYPES.includes(item.type)) {
+        uni.showLoading({ title: '查找任务...' })
+        try {
+          const [instRes, execRes] = await Promise.all([
+            api.instance.myInstances('', 1, 50),
+            api.execution.my(1, 50).catch(() => null)
+          ])
+          const candidates = [
+            ...recordsOf(instRes).map(t => ({ ...t, kind: 'instance' })),
+            ...(execRes ? recordsOf(execRes).map(t => ({ ...t, kind: 'execution' })) : [])
+          ]
+          const task = candidates.find(t =>
+            t.sopId === sourceId &&
+            (t.status === 'pending' || t.status === 'in_progress' || t.status === 'abnormal')
+          )
+          if (task) {
+            const query = task.kind === 'instance'
+              ? `instanceId=${task.id}&sopId=${sourceId}`
+              : `executionId=${task.id}`
+            uni.navigateTo({ url: `/pages/execute/execute?${query}` })
           } else {
-            // 没有 sopId 时，先拉取实例详情获取 sopId，再跳转
-            uni.navigateTo({ url: `/pages/execute/execute?instanceId=${instanceId}` })
+            uni.switchTab({ url: '/pages/index/index' })
           }
-          return
+        } catch (e) {
+          uni.switchTab({ url: '/pages/index/index' })
+        } finally {
+          uni.hideLoading()
         }
       }
+      // 审核类等通知：移动端暂无对应页面，不做跳转
     },
 
     async markAllRead() {
       try {
         await api.notification.markAllRead()
-        this.notifications.forEach(n => {
-          n.isRead = true
-        })
+        this.notifications.forEach((n) => { n.isRead = 1 })
         uni.showToast({ title: '已全部标为已读', icon: 'success' })
       } catch (e) {
         uni.showToast({ title: '操作失败', icon: 'none' })
@@ -136,23 +219,15 @@ export default {
 
     onRefresh() {
       this.refreshing = true
+      this.page = 1
       this.loadNotifications()
-    },
-
-    getNotifIcon(type) {
-      const iconMap = {
-        task: 'task',
-        alert: 'alert',
-        exception: 'exception',
-        reminder: 'reminder'
-      }
-      return iconMap[type] || 'default'
     },
 
     relativeTime
   }
 }
 </script>
+
 
 <style scoped>
 .container {
@@ -267,5 +342,24 @@ export default {
 .empty-state .icon {
   font-size: 120rpx;
   margin-bottom: 20rpx;
+}
+
+/* 通知类型标签与加载更多 */
+.notif-type {
+  display: inline-block;
+  margin-top: 8rpx;
+  padding: 2rpx 14rpx;
+  background: #EDF4FF;
+  color: #4A90E2;
+  border-radius: 16rpx;
+  font-size: 22rpx;
+}
+
+.load-more {
+  display: flex;
+  justify-content: center;
+  padding: 24rpx 0 40rpx;
+  color: #4A90E2;
+  font-size: 26rpx;
 }
 </style>

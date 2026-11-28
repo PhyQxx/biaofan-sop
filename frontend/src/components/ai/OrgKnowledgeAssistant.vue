@@ -51,7 +51,7 @@
 <script setup lang="ts">
 import { ref, nextTick, computed } from 'vue'
 import { useAuthStore } from '@/stores/auth'
-import { getOrgQa } from '@/api/ai'
+import { streamOrgQa } from '@/api/ai'
 import { ElMessage } from 'element-plus'
 
 const authStore = useAuthStore()
@@ -88,17 +88,21 @@ async function handleSend() {
   scrollToBottom()
 
   try {
-    const res = await getOrgQa({
-      orgId: currentOrgId.value,
-      question: userMsg
-    })
-    if (res.code === 200) {
-      messages.value[aiMsgIndex].content = res.data
-    } else {
-      messages.value[aiMsgIndex].content = '抱歉，我遇到了一点问题：' + res.message
+    // 流式回答（4.5）：每收到一段增量就追加到消息内容
+    const answer = await streamOrgQa(
+      { orgId: currentOrgId.value, question: userMsg },
+      (delta) => {
+        messages.value[aiMsgIndex].content += delta
+        scrollToBottom()
+      },
+    )
+    messages.value[aiMsgIndex].content = answer || messages.value[aiMsgIndex].content
+  } catch (e: unknown) {
+    // 已有部分流式内容时保留，否则显示错误
+    if (!messages.value[aiMsgIndex].content) {
+      messages.value[aiMsgIndex].content =
+        e instanceof Error ? e.message : '网络异常，请稍后再试'
     }
-  } catch (e) {
-    messages.value[aiMsgIndex].content = '网络异常，请稍后再试'
   } finally {
     messages.value[aiMsgIndex].loading = false
     loading.value = false

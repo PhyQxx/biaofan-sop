@@ -24,6 +24,7 @@ public class NotificationServiceImpl implements NotificationService {
 
     private final NotificationMapper notificationMapper;
     private final NotificationDispatcher notificationDispatcher;
+    private final com.biaofan.service.NotificationStreamService streamService;
 
     /**
      * 获取当前用户的消息通知列表
@@ -104,6 +105,8 @@ public class NotificationServiceImpl implements NotificationService {
 
     @Override
     public void createAndDispatch(Long userId, String type, String title, String content, String sourceType, Long sourceId) {
+        // 先推 SSE（站内实时），失败不影响落库与第三方分发
+        streamService.push(userId, type, title, content);
         Notification n = new Notification();
         n.setUserId(userId);
         n.setType(type);

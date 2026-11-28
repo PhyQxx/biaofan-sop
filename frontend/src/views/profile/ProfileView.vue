@@ -9,7 +9,7 @@
           :key="tab.key"
           class="tab-btn"
           :class="{ active: activeTab === tab.key }"
-          @click="activeTab = tab.key"
+          @click="switchTab(tab.key)"
         >
           {{ tab.icon }} {{ tab.label }}
         </button>
@@ -25,19 +25,17 @@
     <!-- Tab: 概览 -->
     <div v-if="!loading && activeTab === 'overview'">
       <ProfileOverview
-        :username="profile?.username || '用户'"
+        :username="username"
         :level="profile?.level || 1"
         :rank="profile?.rank || 'bronze'"
         :rankName="profile?.rankName || '青铜'"
         :totalScore="profile?.totalScore || 0"
         :streakDays="profile?.streakDays || 0"
-        :thisWeekCount="profile?.thisWeekCount || 0"
-        :badgeCount="profile?.badgeCount || 0"
-        :totalBadgeCount="profile?.totalBadgeCount || 16"
-        :equippedTitle="profile?.equippedTitle"
-        :titleExpireAt="profile?.titleExpireAt"
+        :lastActiveAt="profile?.lastActiveAt"
+        :badgeCount="profile?.unlockedBadges || 0"
+        :totalBadgeCount="profile?.totalBadges || 0"
       />
-      <RecentActivity :activities="profile?.recentActivities || []" />
+      <RecentActivity :activities="profile?.recentHistory || []" />
     </div>
 
     <!-- Tab: 徽章墙 -->
@@ -51,7 +49,7 @@
     <!-- Tab: 成长进度 -->
     <div v-if="!loading && activeTab === 'growth'">
       <LevelProgress
-        :username="profile?.username || '用户'"
+        :username="username"
         :level="profile?.level || 1"
         :exp="profile?.exp || 0"
         :expToNext="profile?.expToNext || 100"
@@ -59,8 +57,8 @@
         :rankName="profile?.rankName || '青铜'"
         :totalScore="profile?.totalScore || 0"
         :streakDays="profile?.streakDays || 0"
-        :badgeCount="profile?.badgeCount || 0"
-        :totalBadgeCount="profile?.totalBadgeCount || 16"
+        :badgeCount="profile?.unlockedBadges || 0"
+        :totalBadgeCount="profile?.totalBadges || 0"
       />
 
       <div class="growth-tips">
@@ -78,13 +76,13 @@
     <div v-if="!loading && activeTab === 'history'">
       <div class="history-header">
         <div class="history-stats">
-          <span class="stat-chip income">📈 本月收入：+{{ monthlyIncome }}</span>
-          <span class="stat-chip expense">📉 本月支出：{{ monthlyExpense }}</span>
+          <span class="stat-chip income">📈 已加载收入：+{{ incomeTotal }}</span>
+          <span class="stat-chip expense">📉 已加载支出：{{ expenseTotal }}</span>
         </div>
         <div class="history-pager">
-          <button class="pager-btn" :disabled="historyPage <= 1" @click="historyPage--; loadHistory()">◀</button>
-          <span>第 {{ historyPage }}/{{ totalPages }} 页</span>
-          <button class="pager-btn" :disabled="historyPage >= totalPages" @click="historyPage++; loadHistory()">▶</button>
+          <button class="pager-btn" :disabled="historyPage <= 1" @click="prevHistory()">◀</button>
+          <span>第 {{ historyPage }} 页</span>
+          <button class="pager-btn" :disabled="!hasNextPage" @click="nextHistory()">▶</button>
         </div>
       </div>
       <ScoreHistoryItem
@@ -102,18 +100,7 @@
     <div v-if="!loading && activeTab === 'store'">
       <div class="store-header">
         <div class="store-score">
-          我的积分：<strong>{{ profile?.totalScore || 0 }}</strong>
-        </div>
-        <div class="store-tabs">
-          <button
-            v-for="cat in categories"
-            :key="cat.key"
-            class="cat-btn"
-            :class="{ active: activeCategory === cat.key }"
-            @click="activeCategory = cat.key; loadStore()"
-          >
-            {{ cat.icon }} {{ cat.label }}
-          </button>
+          可用积分：<strong>{{ availableScore }}</strong>
         </div>
       </div>
       <div class="store-grid">
@@ -121,7 +108,7 @@
           v-for="product in storeProducts"
           :key="product.id"
           :product="product"
-          :userScore="profile?.totalScore || 0"
+          :userScore="availableScore"
           @redeem="handleRedeem"
         />
       </div>
@@ -153,9 +140,18 @@
         <div class="settings-group">
           <label class="settings-label">手机号</label>
           <div class="settings-row">
-            <input v-model="settingsForm.phone" class="settings-input" placeholder="输入手机号" />
+            <input v-model="settingsForm.phone" class="settings-input" placeholder="输入新手机号" maxlength="11" />
+            <button class="settings-btn" :disabled="sendingCode || codeCountdown > 0" @click="sendPhoneCode">
+              {{ codeCountdown > 0 ? `${codeCountdown}s 后重发` : '发送验证码' }}
+            </button>
+          </div>
+          <div class="settings-row" style="margin-top:8px">
+            <input v-model="settingsForm.code" class="settings-input" placeholder="短信验证码" maxlength="6" />
             <button class="settings-btn" @click="savePhone">保存</button>
           </div>
+          <p class="settings-hint">
+            当前手机号：{{ originalPhone || '未绑定' }}，修改需要新手机号的短信验证码
+          </p>
         </div>
       </div>
 
@@ -215,28 +211,15 @@
           <h2>✨ 兑换成功！✨</h2>
           <div class="redeem-product">
             <span class="redeem-icon-sm">{{ redeemResult.productName }}</span>
-            <span class="redeem-duration" v-if="redeemResult.expireAt">
-              有效期至 {{ redeemResult.expireAt }}
-            </span>
           </div>
           <div class="redeem-balance">
             <span>-{{ redeemAmount }} 积分</span>
-            <span>剩余 {{ redeemResult.newBalance }} 积分</span>
+            <span>剩余 {{ redeemResult.remainingScore }} 积分</span>
           </div>
           <button class="btn-primary" @click="redeemResult = null">确 定</button>
         </div>
       </div>
     </Teleport>
-
-    <!-- Level Up Celebration -->
-    <GrowthCelebration
-      v-if="showCelebration"
-      :newLevel="celebrationLevel"
-      :rank="celebrationRank"
-      :rankName="celebrationRankName"
-      @close="showCelebration = false"
-      @view-achievements="activeTab = 'badges'; showCelebration = false"
-    />
   </div>
 </template>
 
@@ -246,14 +229,19 @@
 /**
  * PC 端个人中心页
  * - 用户信息展示
- * - 游戏化数据：等级、积分、徽章墙
- * - 近期活动记录
+ * - 游戏化数据：等级、积分、徽章墙（组织空间下按当前组织统计）
+ * - 积分明细、积分商城
+ * - 账号与通知设置
  */
-import { ref, onMounted, computed, reactive } from 'vue'
+import { ref, onMounted, onUnmounted, computed, reactive, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import request from '@/api'
-import { gamificationApi, type ProfileDTO, type Badge, type StoreProduct, type ScoreHistory, type RedeemResult } from '@/api/gamification'
+import {
+  gamificationApi,
+  type GamificationProfile, type Badge, type StoreProduct, type ScoreHistory, type RedeemResult
+} from '@/api/gamification'
+import { sendSmsCode, updatePassword, updatePhone, updateProfile } from '@/api/auth'
 
 // Components
 import ProfileOverview from '@/components/gamification/ProfileOverview.vue'
@@ -263,7 +251,8 @@ import BadgeModal from '@/components/gamification/BadgeModal.vue'
 import LevelProgress from '@/components/gamification/LevelProgress.vue'
 import ScoreHistoryItem from '@/components/gamification/ScoreHistoryItem.vue'
 import ScoreStoreCard from '@/components/gamification/ScoreStoreCard.vue'
-import GrowthCelebration from '@/components/gamification/GrowthCelebration.vue'
+
+const HISTORY_PAGE_SIZE = 20
 
 const authStore = useAuthStore()
 
@@ -275,59 +264,46 @@ const tabs = [
   { key: 'store', label: '积分商城', icon: '🎁' },
   { key: 'settings', label: '设置', icon: '⚙️' },
 ]
-const categories = [
-  { key: '', label: '全部', icon: '📦' },
-  { key: 'title', label: '称号', icon: '🏅' },
-  { key: 'avatar_frame', label: '头像框', icon: '🖼️' },
-  { key: 'background', label: '背景', icon: '🌌' },
-  { key: 'emotion', label: '表情', icon: '😀' },
-]
 
 const activeTab = ref('overview')
-const activeCategory = ref('')
 const loading = ref(false)
 const loadingHistory = ref(false)
 const loadingStore = ref(false)
-const profile = ref<ProfileDTO | null>(null)
+
+/** 组织空间下展示该组织的积分档案，个人空间展示个人档案 */
+const orgId = computed(() => authStore.currentOrgId)
+const username = computed(() => authStore.userInfo?.username || '用户')
+
+const profile = ref<GamificationProfile | null>(null)
 const badges = ref<Badge[]>([])
 const storeProducts = ref<StoreProduct[]>([])
 const historyItems = ref<ScoreHistory[]>([])
 const historyPage = ref(1)
-const totalPages = ref(1)
+const hasNextPage = ref(false)
+/** 可用积分（可用于兑换），与累计积分 totalScore 不同 */
+const availableScore = ref(0)
 const selectedBadge = ref<Badge | null>(null)
 const redeemResult = ref<RedeemResult | null>(null)
 const redeemAmount = ref(0)
-const showCelebration = ref(false)
-const celebrationLevel = ref(1)
-const celebrationRank = ref<string>('bronze')
-const celebrationRankName = ref('青铜')
 
-const monthlyIncome = computed(() =>
-  historyItems.value
-    .filter((h) => h.change > 0)
-    .reduce((sum, h) => sum + h.change, 0)
-)
-const monthlyExpense = computed(() =>
-  historyItems.value
-    .filter((h) => h.change < 0)
-    .reduce((sum, h) => sum + Math.abs(h.change), 0)
-)
+// 当前已加载流水中的收支合计（后端不返回余额与月度统计）
+const incomeTotal = computed(() => historyItems.value.filter((h) => h.change > 0).reduce((sum, h) => sum + h.change, 0))
+const expenseTotal = computed(() => historyItems.value.filter((h) => h.change < 0).reduce((sum, h) => sum + Math.abs(h.change), 0))
 
-onMounted(async () => {
-  authStore.token && authStore.fetchMe()
-  await loadProfile()
-  loadBadges()
-  loadHistory()
-  loadSettings()
-})
+function switchTab(key: string) {
+  activeTab.value = key
+  if (key === 'store') loadStore()
+}
 
 async function loadProfile() {
   loading.value = true
   try {
-    const res: any = await gamificationApi.getProfile()
-    if (res.code === 200 && res.data) {
-      profile.value = res.data
-    }
+    const [profileData, scoreRes] = await Promise.all([
+      gamificationApi.getProfile(orgId.value),
+      gamificationApi.getScore(orgId.value),
+    ])
+    profile.value = profileData
+    availableScore.value = scoreRes.code === 200 && scoreRes.data ? Number(scoreRes.data.balance ?? 0) : 0
   } catch {
     ElMessage.error('加载个人中心失败')
   } finally {
@@ -337,8 +313,7 @@ async function loadProfile() {
 
 async function loadBadges() {
   try {
-    const res: any = await gamificationApi.getBadges()
-    badges.value = Array.isArray(res) ? res : (res?.data || [])
+    badges.value = await gamificationApi.getBadges()
   } catch {
     ElMessage.error('加载徽章失败')
   }
@@ -347,21 +322,34 @@ async function loadBadges() {
 async function loadHistory() {
   loadingHistory.value = true
   try {
-    const res: any = await gamificationApi.getScoreHistory(historyPage.value, 20)
-    const data = res?.data || res || {}
-    historyItems.value = data.items || []
-    totalPages.value = Math.max(1, Math.ceil((data.total || 0) / (data.pageSize || 20)))
+    const list = await gamificationApi.getScoreHistory(orgId.value, historyPage.value, HISTORY_PAGE_SIZE)
+    historyItems.value = list
+    // 后端不返回总数：返回整页说明可能还有下一页
+    hasNextPage.value = list.length === HISTORY_PAGE_SIZE
   } catch {
     ElMessage.error('加载积分历史失败')
   } finally {
     loadingHistory.value = false
   }
 }
+
+function prevHistory() {
+  if (historyPage.value <= 1) return
+  historyPage.value -= 1
+  loadHistory()
+}
+
+function nextHistory() {
+  if (!hasNextPage.value) return
+  historyPage.value += 1
+  loadHistory()
+}
+
 async function loadStore() {
   loadingStore.value = true
   try {
-    const res: any = await gamificationApi.getStore(1, 50)
-    storeProducts.value = res.data?.records || res.records || []
+    const page = await gamificationApi.getStore(1, 50)
+    storeProducts.value = page.records
   } catch {
     ElMessage.error('加载商城失败')
   } finally {
@@ -375,8 +363,12 @@ function openBadgeModal(badge: Badge) {
 
 async function handleRedeem(product: StoreProduct) {
   try {
+    const result = await gamificationApi.redeem(product.id, orgId.value)
+    if (!result.success) {
+      ElMessage.error(result.message)
+      return
+    }
     redeemAmount.value = product.price
-    const result = await gamificationApi.redeem(product.id)
     redeemResult.value = result
     await loadProfile()
     await loadStore()
@@ -393,13 +385,20 @@ function rpStyle(i: number) {
   return { transform: `translate(${x}px, ${y}px)`, animationDelay: `${(i / 8) * 0.4}s` }
 }
 
+// ---------- 设置 ----------
+
 const settingsForm = reactive({
   username: '',
   oldPassword: '',
   newPassword: '',
   confirmPassword: '',
   phone: '',
+  code: '',
 })
+const originalPhone = ref('')
+const sendingCode = ref(false)
+const codeCountdown = ref(0)
+let countdownTimer: ReturnType<typeof setInterval> | null = null
 
 const notifForm = reactive({
   platform: 'feishu',
@@ -417,6 +416,7 @@ async function loadSettings() {
     if (userRes.code === 200 && userRes.data) {
       settingsForm.username = userRes.data.username || ''
       settingsForm.phone = userRes.data.phone || ''
+      originalPhone.value = userRes.data.phone || ''
     }
   } catch (e) {
     console.error('[ProfileView] fetchProfile user info failed:', e)
@@ -441,10 +441,10 @@ async function loadSettings() {
 async function saveProfile() {
   if (!settingsForm.username.trim()) return ElMessage.warning('用户名不能为空')
   try {
-    const res: any = await request.put('/user/profile', { username: settingsForm.username })
+    const res = await updateProfile(settingsForm.username)
     if (res.code === 200) { ElMessage.success('用户名已更新'); authStore.fetchMe() }
     else ElMessage.error(res.message || '更新失败')
-  } catch (e: unknown) { const msg = e instanceof Error ? e.message : '更新失败'; ElMessage.error(msg) }
+  } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '更新失败') }
 }
 
 async function savePassword() {
@@ -452,19 +452,60 @@ async function savePassword() {
   if (settingsForm.newPassword.length < 6) return ElMessage.warning('新密码至少6位')
   if (settingsForm.newPassword !== settingsForm.confirmPassword) return ElMessage.warning('两次密码不一致')
   try {
-    const res: any = await request.put('/user/password', { oldPassword: settingsForm.oldPassword, newPassword: settingsForm.newPassword })
-    if (res.code === 200) { ElMessage.success('密码已更新'); settingsForm.oldPassword = ''; settingsForm.newPassword = ''; settingsForm.confirmPassword = '' }
-    else ElMessage.error(res.message || '修改失败')
-  } catch (e: unknown) { const msg = e instanceof Error ? e.message : '修改失败'; ElMessage.error(msg) }
+    const res = await updatePassword(settingsForm.oldPassword, settingsForm.newPassword)
+    if (res.code === 200) {
+      ElMessage.success('密码已更新')
+      settingsForm.oldPassword = ''
+      settingsForm.newPassword = ''
+      settingsForm.confirmPassword = ''
+    } else {
+      ElMessage.error(res.message || '修改失败')
+    }
+  } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '修改失败') }
+}
+
+async function sendPhoneCode() {
+  if (!/^1[3-9]\d{9}$/.test(settingsForm.phone)) return ElMessage.warning('手机号格式不正确')
+  if (settingsForm.phone === originalPhone.value) return ElMessage.warning('请输入新的手机号')
+  sendingCode.value = true
+  try {
+    const res = await sendSmsCode(settingsForm.phone)
+    if (res.code === 200) {
+      ElMessage.success('验证码已发送')
+      codeCountdown.value = 60
+      if (countdownTimer) clearInterval(countdownTimer)
+      countdownTimer = setInterval(() => {
+        codeCountdown.value -= 1
+        if (codeCountdown.value <= 0 && countdownTimer) {
+          clearInterval(countdownTimer)
+          countdownTimer = null
+        }
+      }, 1000)
+    } else {
+      // 发送过于频繁等业务提示：HTTP 仍为 200，需按返回码判断
+      ElMessage.error(res.message || '发送失败')
+    }
+  } catch (e: unknown) {
+    ElMessage.error(e instanceof Error ? e.message : '发送失败')
+  } finally {
+    sendingCode.value = false
+  }
 }
 
 async function savePhone() {
-  if (!settingsForm.phone.match(/^1[3-9]\d{9}$/)) return ElMessage.warning('手机号格式不正确')
+  if (!/^1[3-9]\d{9}$/.test(settingsForm.phone)) return ElMessage.warning('手机号格式不正确')
+  if (!settingsForm.code.trim()) return ElMessage.warning('请输入短信验证码')
   try {
-    const res: any = await request.put('/user/phone', { phone: settingsForm.phone })
-    if (res.code === 200) { ElMessage.success('手机号已更新'); authStore.fetchMe() }
-    else ElMessage.error(res.message || '更新失败')
-  } catch (e: unknown) { const msg = e instanceof Error ? e.message : '更新失败'; ElMessage.error(msg) }
+    const res = await updatePhone(settingsForm.phone, settingsForm.code)
+    if (res.code === 200) {
+      ElMessage.success('手机号已更新')
+      originalPhone.value = settingsForm.phone
+      settingsForm.code = ''
+      authStore.fetchMe()
+    } else {
+      ElMessage.error(res.message || '更新失败')
+    }
+  } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '更新失败') }
 }
 
 async function saveWebhook() {
@@ -478,7 +519,7 @@ async function saveWebhook() {
     })
     if (res.code === 200) ElMessage.success('Webhook 已保存')
     else ElMessage.error(res.message || '保存失败')
-  } catch (e: unknown) { const msg = e instanceof Error ? e.message : '保存失败'; ElMessage.error(msg) }
+  } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '保存失败') }
 }
 
 async function saveEmail() {
@@ -493,9 +534,29 @@ async function saveEmail() {
     })
     if (res.code === 200) ElMessage.success('邮箱已保存')
     else ElMessage.error(res.message || '保存失败')
-  } catch (e: unknown) { const msg = e instanceof Error ? e.message : '保存失败'; ElMessage.error(msg) }
+  } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '保存失败') }
 }
+
+onMounted(async () => {
+  authStore.token && authStore.fetchMe()
+  await loadProfile()
+  loadBadges()
+  loadHistory()
+  loadSettings()
+})
+
+onUnmounted(() => {
+  if (countdownTimer) clearInterval(countdownTimer)
+})
+
+// 切换组织空间后重新加载积分数据
+watch(orgId, () => {
+  historyPage.value = 1
+  loadProfile()
+  loadHistory()
+})
 </script>
+
 
 <style scoped>
 .profile-page {
@@ -690,4 +751,5 @@ select.settings-input option { background: var(--color-bg-elevated); color: var(
   box-shadow: 0 1px 3px rgba(0,0,0,0.2);
 }
 .settings-toggle.active .settings-toggle-dot { left: 23px; }
+.settings-hint { margin: 8px 0 0; font-size: var(--font-size-xs); color: var(--color-text-light-muted); }
 </style>

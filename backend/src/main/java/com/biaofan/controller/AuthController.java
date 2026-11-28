@@ -6,6 +6,7 @@ import com.biaofan.dto.LoginRequest;
 import com.biaofan.dto.RegisterRequest;
 import com.biaofan.dto.SendCodeRequest;
 import com.biaofan.entity.User;
+import com.biaofan.service.SmsCodeService;
 import com.biaofan.service.UserService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -16,10 +17,8 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 
-import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 
 /**
  * 认证控制器
@@ -37,15 +36,11 @@ public class AuthController {
 
     private final UserService userService;
     private final StringRedisTemplate redisTemplate;
+    private final SmsCodeService smsCodeService;
 
-    private static final String SMS_CODE_PREFIX = "sms:code:";
-    private static final String SMS_RATE_PREFIX = "sms:rate:";
     private static final String LOGIN_RATE_KEY = "login_rate:";
     private static final int LOGIN_RATE_LIMIT = 10; // per minute
     private static final Duration LOGIN_RATE_WINDOW = Duration.ofMinutes(1);
-    private static final int CODE_VALID_MINUTES = 5;
-    // H-02: 使用 SecureRandom 替代 new Random()
-    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     /**
      * 用户注册
@@ -57,17 +52,8 @@ public class AuthController {
     @PostMapping("/register")
     public Result<Void> register(@Valid @RequestBody RegisterRequest req) {
         try {
-            // H-12: 注册接口增加验证码校验
-            if (req.getPhone() == null || req.getCode() == null) {
-                return Result.fail(400, "手机号和验证码不能为空");
-            }
-            String key = SMS_CODE_PREFIX + req.getPhone();
-            String cachedCode = redisTemplate.opsForValue().get(key);
-            if (cachedCode == null || !cachedCode.equals(req.getCode())) {
-                return Result.fail(400, "验证码错误或已过期");
-            }
-            // 验证通过后删除验证码，防止重复使用
-            redisTemplate.delete(key);
+            // H-12: 注册接口校验验证码（校验通过即作废，错误次数超限也会作废）
+            smsCodeService.verify(req.getPhone(), req.getCode());
             userService.register(req);
             return Result.ok();
         } catch (RuntimeException e) {
@@ -160,35 +146,27 @@ public class AuthController {
      */
     @PostMapping("/send-code")
     public Result<Void> sendCode(@Valid @RequestBody SendCodeRequest req) {
-        String phone = req.getPhone();
-        
-        // 手机号格式校验 - 中国大陆 11 位
-        if (phone == null || !phone.matches("^1[3-9]\\d{9}$")) {
-            return Result.fail(400, "手机号格式不正确");
+        // 手机号格式由 @Valid 校验；限流、生成与作废逻辑见 SmsCodeService
+        try {
+            smsCodeService.send(req.getPhone());
+            return Result.ok();
+        } catch (RuntimeException e) {
+            return Result.fail(429, e.getMessage());
         }
+    }
 
-        // H-03: Redis 限流 60s 内只能发送一次
-        String rateKey = SMS_RATE_PREFIX + phone;
-        if (Boolean.TRUE.equals(redisTemplate.hasKey(rateKey))) {
-            return Result.fail(429, "验证码发送过于频繁，请60秒后重试");
+    /**
+     * 忘记密码：短信验证码校验通过后重置密码（4.6）
+     * <p>依赖短信网关发送验证码；未接入网关时可在开发环境用 SMS_DEV_LOG_CODE=true 查看。</p>
+     */
+    @PostMapping("/reset-password")
+    public Result<Void> resetPassword(@Valid @RequestBody ResetPasswordRequest req) {
+        try {
+            userService.resetPassword(req.getPhone(), req.getCode(), req.getNewPassword());
+            return Result.ok();
+        } catch (RuntimeException e) {
+            return Result.fail(400, e.getMessage());
         }
-        
-        // H-02: 使用 SecureRandom 生成 6 位随机验证码
-        String code = String.format("%06d", SECURE_RANDOM.nextInt(1000000));
-        
-        // 存入 Redis，5 分钟有效
-        String key = SMS_CODE_PREFIX + phone;
-        redisTemplate.opsForValue().set(key, code, CODE_VALID_MINUTES, TimeUnit.MINUTES);
-
-        // H-03: 设置限流 key，60 秒有效
-        redisTemplate.opsForValue().set(rateKey, "1", 60, TimeUnit.SECONDS);
-        
-        // TODO: 实际生产环境应调用短信网关发送验证码
-        // H-01: 仅打印脱敏手机号，不打印验证码明文
-        String maskedPhone = phone.substring(0, 3) + "****" + phone.substring(7);
-        log.info("[SMS] 发送验证码 to {}", maskedPhone);
-        
-        return Result.ok();
     }
 
     /**
@@ -204,5 +182,20 @@ public class AuthController {
         if (user == null) return Result.fail(404, "用户不存在");
         user.setPassword(null);
         return Result.ok(user);
+    }
+
+    /**
+     * 忘记密码请求体
+     */
+    public static class ResetPasswordRequest {
+        private String phone;
+        private String code;
+        private String newPassword;
+        public String getPhone() { return phone; }
+        public void setPhone(String phone) { this.phone = phone; }
+        public String getCode() { return code; }
+        public void setCode(String code) { this.code = code; }
+        public String getNewPassword() { return newPassword; }
+        public void setNewPassword(String newPassword) { this.newPassword = newPassword; }
     }
 }

@@ -7,27 +7,19 @@ import { ref } from 'vue'
 import request from '@/api'
 import type { ApiResponse } from '@/types'
 
-// 通知消息数据结构
-interface Notification {
-  id: number
-  isRead: boolean
-  [key: string]: unknown
-}
-
 export const useNotificationStore = defineStore('notification', () => {
   // unreadCount: 未读通知数量
   const unreadCount = ref(0)
 
   /**
    * 获取未读通知数量
-   * 从服务器获取通知列表，统计未读消息的数量并存储到 unreadCount
+   * 使用后端的统计接口，而不是拉列表后在前端计数
    */
   async function fetchUnreadCount() {
     try {
-      const res = await request.get<unknown, ApiResponse<Notification[]>>('/notifications')
+      const res = await request.get<unknown, ApiResponse<{ count: number }>>('/notifications/unread-count')
       if (res.code === 200) {
-        // 过滤出未读通知并更新数量
-        unreadCount.value = Array.isArray(res.data) ? res.data.filter((n) => !n.isRead).length : 0
+        unreadCount.value = Number(res.data?.count ?? 0)
       }
     } catch (e) {
       console.error('[notification] fetchUnreadCount failed:', e)

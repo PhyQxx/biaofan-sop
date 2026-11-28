@@ -9,6 +9,10 @@
         {{ syncing ? '同步中...' : '全部同步' }}
       </button>
     </view>
+
+    <view class="sync-all" v-if="allDrafts.some(d => d.synced)">
+      <button class="clear-btn" @click="clearSynced">清除已同步的记录</button>
+    </view>
     
     <scroll-view scroll-y class="list-container">
       <view v-if="allDrafts.length === 0" class="empty-state">
@@ -22,7 +26,7 @@
         class="draft-card"
       >
         <view class="card-header">
-          <text class="execution-id">执行单 #{{ draft.executionId }}</text>
+          <text class="execution-id">{{ draft.kind === 'instance' ? '周期任务' : '执行单' }} #{{ draft.targetId }}</text>
           <text class="status" :class="draft.synced ? 'synced' : 'pending'">
             {{ draft.synced ? '已同步' : '待同步' }}
           </text>
@@ -107,6 +111,12 @@ export default {
       this.syncing = false
     },
     
+    clearSynced() {
+      const draftStore = useDraftStore()
+      draftStore.clearSynced()
+      uni.showToast({ title: '已清除', icon: 'success' })
+    },
+
     deleteDraft(draftId) {
       uni.showModal({
         title: '确认删除',
@@ -264,5 +274,15 @@ export default {
 .empty-state .icon {
   font-size: 120rpx;
   margin-bottom: 20rpx;
+}
+
+.clear-btn {
+  height: 72rpx;
+  line-height: 72rpx;
+  font-size: 26rpx;
+  background: #FFFFFF;
+  color: #999999;
+  border: 1rpx solid #E5E5E5;
+  border-radius: 36rpx;
 }
 </style>

@@ -44,7 +44,7 @@ public class ExecutionController {
             SopExecution e = executionService.startExecution(userId, sopId);
             return Result.ok(e);
         } catch (RuntimeException ex) {
-            return Result.fail(400, ex.getMessage());
+            return Result.fail(ex, 400);
         }
     }
 
@@ -53,7 +53,7 @@ public class ExecutionController {
      * <p>用户完成当前步骤后调用，记录步骤完成情况，支持填写备注和检查数据。</p>
      *
      * @param executionId 执行记录ID
-     * @param stepIndex  步骤索引（从0开始）
+     * @param stepIndex  步骤序号（从1开始，须按顺序完成）
      * @param body       可选请求体，包含notes（备注）和checkData（检查数据）
      * @param userId     当前登录用户ID
      * @return 完成结果，包含是否全部完成及当前步骤号
@@ -74,7 +74,7 @@ public class ExecutionController {
             boolean completed = executionService.completeStep(userId, executionId, stepIndex, notes, checkData, guidance, imageUrl);
             return Result.ok(Map.of("completed", completed, "currentStep", stepIndex >= executionService.getStepCount(executionId) ? stepIndex : stepIndex + 1));
         } catch (RuntimeException ex) {
-            return Result.fail(400, ex.getMessage());
+            return Result.fail(ex, 400);
         }
     }
 
@@ -94,7 +94,7 @@ public class ExecutionController {
             int undone = executionService.undoLastStep(userId, executionId);
             return Result.ok(undone);
         } catch (RuntimeException ex) {
-            return Result.fail(400, ex.getMessage());
+            return Result.fail(ex, 400);
         }
     }
 
@@ -114,13 +114,13 @@ public class ExecutionController {
             executionService.activateExecution(userId, executionId);
             return Result.ok();
         } catch (RuntimeException ex) {
-            return Result.fail(400, ex.getMessage());
+            return Result.fail(ex, 400);
         }
     }
 
     /**
      * 结束执行
-     * <p>标记执行记录为已完成（completed）状态。</p>
+     * <p>步骤已全部完成时标记为已完成；仍有未完成步骤时标记为已终止（cancelled），不计完成、不发放奖励。</p>
      *
      * @param executionId 执行记录ID
      * @param userId      当前登录用户ID
@@ -134,7 +134,7 @@ public class ExecutionController {
             executionService.finishExecution(userId, executionId);
             return Result.ok();
         } catch (RuntimeException ex) {
-            return Result.fail(400, ex.getMessage());
+            return Result.fail(ex, 400);
         }
     }
 
@@ -176,7 +176,7 @@ public class ExecutionController {
             }
             return Result.ok(e);
         } catch (RuntimeException ex) {
-            return Result.fail(404, ex.getMessage());
+            return Result.fail(ex, 404);
         }
     }
 
@@ -198,10 +198,10 @@ public class ExecutionController {
             if (!e.getExecutorId().equals(userId)) {
                 return Result.fail(403, "无权访问该执行记录");
             }
-            Sop sop = executionService.getSopWithSteps(e.getSopId());
+            Sop sop = executionService.getExecutionSop(executionId);
             return Result.ok(sop);
         } catch (RuntimeException ex) {
-            return Result.fail(404, ex.getMessage());
+            return Result.fail(ex, 404);
         }
     }
 
@@ -225,7 +225,7 @@ public class ExecutionController {
             }
             return Result.ok(executionService.getStepRecords(executionId));
         } catch (RuntimeException ex) {
-            return Result.fail(404, ex.getMessage());
+            return Result.fail(ex, 404);
         }
     }
 

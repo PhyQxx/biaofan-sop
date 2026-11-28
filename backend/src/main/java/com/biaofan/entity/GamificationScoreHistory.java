@@ -14,6 +14,9 @@ public class GamificationScoreHistory {
     private Long id;
     @TableField("user_id")
     private Long userId;
+    /** 积分所属组织，NULL 表示个人空间 */
+    @TableField("org_id")
+    private Long orgId;
     private String type;
     private Integer amount;
     private String reason;

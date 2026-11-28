@@ -26,6 +26,10 @@ public class MarketplaceTemplate {
     private String authorId;
     private String authorName;
     private Integer stepCount;
+    /** 审核通过时固化的 SOP 内容（JSON） */
+    private String content;
+    /** 快照对应的 SOP 版本号 */
+    private Integer sopVersion;
     private String estimatedDuration;
     private BigDecimal avgRating;
     private Integer ratingCount;

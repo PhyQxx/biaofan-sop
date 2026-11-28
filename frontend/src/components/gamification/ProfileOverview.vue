@@ -8,13 +8,9 @@
         </div>
         <div class="overview-info">
           <div class="overview-name">{{ username }}</div>
-          <div class="overview-title-row" v-if="equippedTitle">
-            <span>{{ equippedTitle }}</span>
-            <span class="title-expire" v-if="titleExpireAt">有效期至 {{ titleExpireAt }}</span>
-          </div>
           <div class="overview-meta">
-            <span>🔥 连续 {{ streakDays }} 天</span>
-            <span>📊 本周 {{ thisWeekCount }} 个</span>
+            <span v-if="streakDays > 0">🔥 连续 {{ streakDays }} 天</span>
+            <span>🕒 最近活跃 {{ lastActiveAt ? formatTime(lastActiveAt) : '暂无记录' }}</span>
           </div>
         </div>
       </div>
@@ -55,12 +51,15 @@ defineProps<{
   rankName: string
   totalScore: number
   streakDays: number
-  thisWeekCount: number
+  lastActiveAt?: string
   badgeCount: number
   totalBadgeCount: number
-  equippedTitle?: string
-  titleExpireAt?: string
 }>()
+
+function formatTime(dateStr: string) {
+  const d = new Date(dateStr)
+  return `${d.getMonth() + 1}-${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
 </script>
 
 <style scoped>

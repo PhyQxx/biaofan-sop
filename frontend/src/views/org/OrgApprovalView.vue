@@ -48,10 +48,10 @@
         <div class="dialog-body">
           <p class="dialog-hint" v-if="dialog.type === 'approve'">该 SOP 将立即发布，组织内所有成员均可查看到并执行。</p>
           <p class="dialog-hint" v-else>请说明驳回原因，方便创建者进行修改。</p>
-          <textarea 
-            v-model="dialog.comment" 
-            class="comment-input" 
-            placeholder="输入审核意见 (可选)..."
+          <textarea
+            v-model="dialog.comment"
+            class="comment-input"
+            :placeholder="dialog.type === 'approve' ? '输入审核意见 (可选)...' : '请输入驳回原因（必填）...'"
           ></textarea>
         </div>
         <div class="dialog-footer">
@@ -70,11 +70,24 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, computed } from 'vue'
+import { ref, reactive, onMounted, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { useSopStore } from '@/stores/sop'
+import { getOrgMembers } from '@/api/org'
+
+interface ApprovalItem {
+  id: number
+  sopId: number
+  submitterId: number
+  status: string
+  comment?: string
+  createdAt: string
+  // 下面两项由前端补充
+  sopTitle?: string
+  submitterName?: string
+}
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -82,14 +95,14 @@ const sopStore = useSopStore()
 
 const loading = ref(false)
 const submitting = ref(false)
-const pendingList = ref<any[]>([])
+const pendingList = ref<ApprovalItem[]>([])
 const currentOrgId = computed(() => authStore.currentOrgId)
 
 const dialog = reactive({
   visible: false,
   type: 'approve' as 'approve' | 'reject',
   comment: '',
-  item: null as any
+  item: null as ApprovalItem | null
 })
 
 async function fetchList() {
@@ -100,17 +113,34 @@ async function fetchList() {
   loading.value = true
   try {
     const res = await sopStore.fetchPendingApprovals(currentOrgId.value)
-    if (res.code === 200) {
-      pendingList.value = res.data
-      // 补充获取 SOP 标题 (简单处理)
-      for (const item of pendingList.value) {
-        const sRes = await sopStore.getSopById(item.sopId)
-        if (sRes.code === 200) {
-          item.sopTitle = sRes.data.title
-        }
-      }
+    // 非组织管理员时后端返回 403：清空列表即可，不弹错误
+    if (res.code !== 200) {
+      pendingList.value = []
+      return
     }
-  } catch (e) {
+    const list: ApprovalItem[] = res.data ?? []
+
+    // 并行补充 SOP 标题；提交人昵称取自组织成员列表
+    const [membersRes] = await Promise.all([
+      getOrgMembers(currentOrgId.value).catch(() => null),
+      ...list.map(async (item) => {
+        try {
+          const sRes = await sopStore.getSopById(item.sopId)
+          if (sRes.code === 200) item.sopTitle = sRes.data.title
+        } catch {
+          // 取不到标题时卡片上显示 SOP ID
+        }
+      })
+    ])
+    const submitterNames = new Map<number, string>()
+    if (membersRes && membersRes.code === 200) {
+      for (const m of membersRes.data) submitterNames.set(m.userId, m.username)
+    }
+    for (const item of list) {
+      item.submitterName = submitterNames.get(item.submitterId)
+    }
+    pendingList.value = list
+  } catch {
     ElMessage.error('获取列表失败')
   } finally {
     loading.value = false
@@ -126,7 +156,7 @@ function viewSop(id: number) {
   router.push(`/sop/${id}/edit`)
 }
 
-function openActionDialog(item: any, type: 'approve' | 'reject') {
+function openActionDialog(item: ApprovalItem, type: 'approve' | 'reject') {
   dialog.item = item
   dialog.type = type
   dialog.comment = ''
@@ -135,25 +165,35 @@ function openActionDialog(item: any, type: 'approve' | 'reject') {
 
 async function handleAction() {
   if (!dialog.item) return
+  // 驳回必须填写原因，方便创建者修改
+  if (dialog.type === 'reject' && !dialog.comment.trim()) {
+    ElMessage.warning('请填写驳回原因')
+    return
+  }
   submitting.value = true
   try {
-    if (dialog.type === 'approve') {
-      await sopStore.approveSop(dialog.item.sopId, dialog.comment)
-      ElMessage.success('已审核通过')
-    } else {
-      await sopStore.rejectSop(dialog.item.sopId, dialog.comment)
-      ElMessage.success('已驳回申请')
+    // 后端业务失败时 HTTP 仍为 200，必须按返回码判断
+    const res = dialog.type === 'approve'
+      ? await sopStore.approveSop(dialog.item.sopId, dialog.comment)
+      : await sopStore.rejectSop(dialog.item.sopId, dialog.comment)
+    if (res.code !== 200) {
+      ElMessage.error(res.message || '操作失败')
+      return
     }
+    ElMessage.success(dialog.type === 'approve' ? '已审核通过' : '已驳回申请')
     dialog.visible = false
     fetchList()
-  } catch (e: any) {
-    ElMessage.error(e.message || '操作失败')
+  } catch (e: unknown) {
+    ElMessage.error(e instanceof Error ? e.message : '操作失败')
   } finally {
     submitting.value = false
   }
 }
 
 onMounted(fetchList)
+
+// 切换组织后重新拉取待审列表
+watch(currentOrgId, fetchList)
 </script>
 
 <style scoped>

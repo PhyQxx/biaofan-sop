@@ -1,7 +1,12 @@
 <template>
   <div class="page-header">
     <h2 class="page-title">🤖 AI 模型配置</h2>
-    <button class="btn-primary" @click="openForm()">+ 新增全局配置</button>
+    <div class="header-actions">
+      <button class="btn-secondary" :disabled="reindexing" @click="handleReindex" title="更换向量模型或知识库检索异常时执行">
+        {{ reindexing ? '提交中...' : '🔄 重建知识库索引' }}
+      </button>
+      <button class="btn-primary" @click="openForm()">+ 新增全局配置</button>
+    </div>
   </div>
 
   <!-- Global Config Section -->
@@ -14,6 +19,7 @@
         <tr>
           <th>模型类型</th>
           <th>模型名称</th>
+          <th>向量模型</th>
           <th>API 地址</th>
           <th>API Key</th>
           <th>温度</th>
@@ -26,6 +32,7 @@
         <tr v-for="cfg in globalConfigs" :key="cfg.id">
           <td><span class="model-type-tag">{{ modelTypeLabel(cfg.modelType) }}</span></td>
           <td class="name-cell">{{ cfg.modelName || '-' }}</td>
+          <td class="name-cell">{{ cfg.embeddingModelName || '默认' }}</td>
           <td class="url-cell">{{ cfg.apiUrl || '-' }}</td>
           <td class="key-cell">{{ cfg.apiKey ? '****' + cfg.apiKey.slice(-4) : '-' }}</td>
           <td class="num-cell">{{ cfg.temperature ?? 0.7 }}</td>
@@ -101,6 +108,14 @@
           <input v-model="form.modelName" placeholder="如 deepseek-chat、glm-4-flash" />
         </div>
         <div class="form-group">
+          <label>向量模型（知识库索引与组织问答使用）</label>
+          <input v-model="form.embeddingModelName" placeholder="如 embedding-3-small、embedding-2；留空用默认" />
+          <p class="field-hint">
+            DeepSeek 没有向量接口：使用 DeepSeek 时必须在这里指定一个可用的向量模型，或把 API 地址换成支持向量接口的服务。
+            修改后请点击上方的"重建知识库索引"。
+          </p>
+        </div>
+        <div class="form-group">
           <label>API 地址</label>
           <input v-model="form.apiUrl" placeholder="https://api.deepseek.com/chat/completions" />
         </div>
@@ -135,7 +150,11 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { getGlobalAiConfigs, getUserAiConfigs, saveGlobalAiConfig, deleteGlobalAiConfig, type AiModelConfig } from '@/api/admin'
+import { ElMessage } from 'element-plus'
+import {
+  getGlobalAiConfigs, getUserAiConfigs, saveGlobalAiConfig, deleteGlobalAiConfig,
+  reindexKnowledgeBase, type AiModelConfig
+} from '@/api/admin'
 
 const globalConfigs = ref<AiModelConfig[]>([])
 const userConfigs = ref<AiModelConfig[]>([])
@@ -149,6 +168,7 @@ const saveLoading = ref(false)
 const defaultForm = (): Partial<AiModelConfig> => ({
   modelType: 'deepseek',
   modelName: '',
+  embeddingModelName: '',
   apiUrl: '',
   apiKey: '',
   systemPrompt: '',
@@ -191,7 +211,13 @@ function openForm(cfg?: AiModelConfig) {
 async function handleSave() {
   saveLoading.value = true
   try {
-    await saveGlobalAiConfig(form.value as AiModelConfig)
+    // 后端业务失败时 HTTP 仍为 200，必须按返回码判断
+    const res = await saveGlobalAiConfig(form.value as AiModelConfig)
+    if (res.code !== 200) {
+      ElMessage.error(res.message || '保存失败')
+      return
+    }
+    ElMessage.success('已保存')
     formVisible.value = false
     await loadGlobal()
   } finally {
@@ -201,8 +227,30 @@ async function handleSave() {
 
 async function handleDelete(cfg: AiModelConfig) {
   if (!cfg.id || !confirm(`确定删除该全局配置？`)) return
-  await deleteGlobalAiConfig(cfg.id)
+  const res = await deleteGlobalAiConfig(cfg.id)
+  if (res.code !== 200) {
+    ElMessage.error(res.message || '删除失败')
+    return
+  }
   await loadGlobal()
+}
+
+const reindexing = ref(false)
+
+/** 重建全部已发布 SOP 的向量索引：更换向量模型或检索异常时执行 */
+async function handleReindex() {
+  if (!confirm('将重新为所有已发布的 SOP 生成向量索引，会消耗一定的 AI 调用额度。确定继续？')) return
+  reindexing.value = true
+  try {
+    const res = await reindexKnowledgeBase()
+    if (res.code === 200) {
+      ElMessage.success(res.data?.message || '已开始重建索引')
+    } else {
+      ElMessage.error(res.message || '提交失败')
+    }
+  } finally {
+    reindexing.value = false
+  }
 }
 
 function modelTypeLabel(t?: string) {
@@ -270,4 +318,7 @@ onMounted(() => {
 .form-group input::placeholder { color: var(--color-text-muted); }
 .form-group select option { background: var(--color-bg-elevated); color: var(--color-text-primary); }
 .checkbox-label { display: flex; align-items: center; gap: var(--space-sm); cursor: pointer; color: var(--color-text-primary); }
+
+.header-actions { display: flex; gap: 10px; align-items: center; }
+.field-hint { margin: 6px 0 0; font-size: 12px; line-height: 1.5; color: var(--color-text-muted, #999); }
 </style>

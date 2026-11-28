@@ -5,7 +5,7 @@
 import { defineStore } from 'pinia'
 import request from '@/api'
 import { ref, computed } from 'vue'
-import type { UserInfo } from '@/types'
+import type { ApiResponse, UserInfo } from '@/types'
 import { getMyOrganizations, type Organization } from '@/api/org'
 
 export const useAuthStore = defineStore('auth', () => {
@@ -26,10 +26,14 @@ export const useAuthStore = defineStore('auth', () => {
    * 用户登录
    */
   async function login(phone: string, password: string) {
-    const res = await request.post<unknown, { code: number; message: string; data: { token: string } }>('/auth/login', { phone, password })
+    // 使用带 refresh token 的登录（4.6 token 续期）
+    const res = await request.post<unknown, { code: number; message: string; data: { token: string; refreshToken?: string } }>('/auth/login-with-refresh', { phone, password })
     if (res.code === 200) {
       token.value = res.data.token
       localStorage.setItem('bf_token', res.data.token)
+      if (res.data.refreshToken) {
+        localStorage.setItem('bf_refresh_token', res.data.refreshToken)
+      }
       await fetchMe()
       await fetchMyOrgs()
     } else {
@@ -41,8 +45,8 @@ export const useAuthStore = defineStore('auth', () => {
   /**
    * 用户注册
    */
-  async function register(data: { phone: string; password: string; username: string }) {
-    return request.post('/auth/register', data)
+  async function register(data: { phone: string; password: string; username: string; code: string }) {
+    return request.post<unknown, ApiResponse<void>>('/auth/register', data)
   }
 
   /**
@@ -100,6 +104,7 @@ export const useAuthStore = defineStore('auth', () => {
     userOrganizations.value = []
     currentOrgId.value = null
     localStorage.removeItem('bf_token')
+    localStorage.removeItem('bf_refresh_token')
     localStorage.removeItem('bf_user_id')
     localStorage.removeItem('bf_curr_org_id')
   }

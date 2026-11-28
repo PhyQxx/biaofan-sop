@@ -15,6 +15,9 @@ export interface UserInfo {
 
 // ============ 执行记录类型 ============
 
+/** 执行记录状态：pending 待激活、in_progress 进行中、completed 已完成、overdue 已逾期、abnormal 异常处理中、cancelled 已终止 */
+export type ExecutionStatus = 'pending' | 'in_progress' | 'completed' | 'overdue' | 'abnormal' | 'cancelled'
+
 /**
  * 执行记录
  * 用户执行SOP的记录
@@ -23,7 +26,8 @@ export interface Execution {
   id: number
   sopId: number                // SOP ID
   sopTitle: string            // SOP标题
-  status: 'pending' | 'in_progress' | 'completed' | 'paused'  // 状态：待执行/进行中/已完成/已暂停
+  status: ExecutionStatus    // 状态
+  // 进行中 / 已逾期时指向下一个待完成的步骤；已完成时为最后一步
   currentStep: number         // 当前步骤
   startedAt: string           // 开始时间
   completedAt?: string         // 完成时间
@@ -63,7 +67,8 @@ export interface StepData {
   title: string             // 步骤标题
   description?: string       // 步骤描述
   duration?: string          // 预计时长
-  checkItems?: CheckItem[] | string  // 检查项（支持对象数组或JSON字符串）
+  // 检查项：后端存的是字符串数组，AI 生成结果也是字符串；兼容历史的对象格式
+  checkItems?: CheckItem[] | string[] | string
   stepOrder?: number          // 步骤顺序
 }
 

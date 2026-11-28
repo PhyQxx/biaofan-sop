@@ -3,6 +3,14 @@
     <button class="btn-back" @click="router.push(`/sop/${sopId}/edit`)">← 返回</button>
     <div class="topbar-title">版本历史</div>
     <div class="topbar-right">
+      <button
+        class="btn-compare"
+        :disabled="selectedIds.length !== 2 || diffLoading"
+        :title="selectedIds.length === 2 ? '对比勾选的两个版本' : '先在下方勾选两个版本'"
+        @click="compareSelected"
+      >
+        {{ diffLoading ? '对比中...' : '对比选中版本' }}
+      </button>
       <button class="btn-publish" @click="showPublishModal = true">发布新版本</button>
     </div>
   </div>
@@ -21,19 +29,28 @@
       <!-- Version List -->
       <div class="version-list" v-if="versions.length">
         <div v-for="v in versions" :key="v.id" class="version-card" :class="{ current: v.isCurrent }">
+          <input
+            class="version-select"
+            type="checkbox"
+            :value="v.id"
+            :checked="isVersionSelected(v.id)"
+            @change="toggleSelect(v.id)"
+            title="勾选两个版本进行对比"
+          />
           <div class="version-badge" :class="{ current: v.isCurrent }">
             {{ v.isCurrent ? '当前' : `v${v.version}` }}
           </div>
           <div class="version-body">
             <div class="version-header">
               <div class="version-num">版本 {{ v.version }}</div>
-              <div class="version-time">{{ formatDate(v.createTime) }}</div>
+              <div class="version-time">{{ formatDate(v.createdAt) }}</div>
             </div>
             <div class="version-summary" v-if="v.changeSummary">{{ v.changeSummary }}</div>
             <div class="version-summary empty" v-else>无变更说明</div>
           </div>
           <div class="version-actions">
             <button class="btn-text" @click="viewVersion(v)">查看</button>
+            <button v-if="!v.isCurrent" class="btn-text" @click="compare(v.version, currentVersionNumber)">与当前对比</button>
             <button v-if="!v.isCurrent" class="btn-rollback" @click="confirmRollback(v)">回滚</button>
           </div>
         </div>
@@ -61,12 +78,62 @@
       </div>
     </div>
 
+    <!-- Version Diff Modal -->
+    <div class="modal-overlay" v-if="diff" @click.self="diff = null">
+      <div class="modal-card modal-large">
+        <div class="modal-header">
+          版本对比：v{{ diff.v1 }} → v{{ diff.v2 }}
+          <span class="diff-summary" v-if="!diffLoading && changedSteps.length">
+            新增 {{ diffCounts.added }} · 删除 {{ diffCounts.removed }} · 修改 {{ diffCounts.modified }}
+          </span>
+        </div>
+        <div class="modal-body">
+          <div v-if="diffLoading" class="detail-meta">对比中...</div>
+          <div v-else-if="!changedSteps.length" class="detail-summary empty">
+            两个版本的步骤内容完全一致
+          </div>
+          <div v-else class="diff-list">
+            <div v-for="step in changedSteps" :key="`${step.type}-${step.oldIndex}-${step.newIndex}`"
+                 class="diff-item" :class="`diff-${step.type}`">
+              <div class="diff-item-head">
+                <span class="diff-type">{{ DIFF_TYPE_LABELS[step.type] || step.type }}</span>
+                <span class="diff-title">
+                  <template v-if="step.type === 'removed'">
+                    第 {{ (step.oldIndex ?? 0) + 1 }} 步 {{ step.title?.oldVal }}
+                  </template>
+                  <template v-else-if="step.type === 'added'">
+                    第 {{ (step.newIndex ?? 0) + 1 }} 步 {{ step.title?.newVal }}
+                  </template>
+                  <template v-else>{{ step.title?.newVal }}</template>
+                </span>
+              </div>
+              <div class="diff-detail" v-if="step.description?.changed || step.type !== 'modified'">
+                <div class="diff-line old" v-if="step.description?.oldVal">{{ step.description.oldVal }}</div>
+                <div class="diff-line new" v-if="step.description?.newVal">{{ step.description.newVal }}</div>
+              </div>
+              <div class="diff-detail" v-if="step.duration?.changed">
+                <span class="diff-line old">预计时长 {{ step.duration.oldVal || '-' }} 分钟</span>
+                <span class="diff-line new">预计时长 {{ step.duration.newVal || '-' }} 分钟</span>
+              </div>
+              <div class="diff-detail" v-if="step.removedCheckItems?.length || step.addedCheckItems?.length">
+                <span class="diff-line old" v-for="item in step.removedCheckItems" :key="`r-${item}`">☐ {{ item }}</span>
+                <span class="diff-line new" v-for="item in step.addedCheckItems" :key="`a-${item}`">☑ {{ item }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn-cancel" @click="diff = null">关闭</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Version Detail Modal -->
     <div class="modal-overlay" v-if="showDetailModal" @click.self="showDetailModal = false">
       <div class="modal-card modal-large">
         <div class="modal-header">版本 {{ selectedVersion?.version }} 详情</div>
         <div class="modal-body">
-          <div class="detail-meta">发布时间：{{ formatDate(selectedVersion?.createTime) }}</div>
+          <div class="detail-meta">发布时间：{{ formatDate(selectedVersion?.createdAt) }}</div>
           <div class="detail-summary" v-if="selectedVersion?.changeSummary">
             变更说明：{{ selectedVersion.changeSummary }}
           </div>
@@ -103,6 +170,29 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/api'
 
+/** 版本对比结果（与后端 SopDiff 一致） */
+interface PropertyDiff {
+  oldVal?: string | null
+  newVal?: string | null
+  changed?: boolean
+}
+interface StepDiff {
+  type: 'added' | 'removed' | 'modified' | 'unchanged'
+  oldIndex?: number | null
+  newIndex?: number | null
+  title?: PropertyDiff | null
+  description?: PropertyDiff | null
+  duration?: PropertyDiff | null
+  addedCheckItems?: string[] | null
+  removedCheckItems?: string[] | null
+}
+interface SopDiff {
+  v1: number
+  v2: number
+  steps: StepDiff[]
+}
+const DIFF_TYPE_LABELS: Record<string, string> = { added: '新增', removed: '删除', modified: '修改', unchanged: '未变' }
+
 const route = useRoute()
 const router = useRouter()
 const sopId = Number(route.params.id)
@@ -115,6 +205,66 @@ const selectedVersion = ref<any>(null)
 const versionSteps = ref<any[]>([])
 const changeSummary = ref('')
 const publishing = ref(false)
+
+// ---------- 版本对比 ----------
+const selectedIds = ref<number[]>([])
+const diff = ref<SopDiff | null>(null)
+const diffLoading = ref(false)
+
+const currentVersionNumber = computed(() =>
+  versions.value.find(v => v.isCurrent)?.version ?? versions.value[0]?.version)
+
+const isVersionSelected = (id: number) => selectedIds.value.includes(id)
+
+/** 最多勾选两个版本：已勾满时再勾选，会替换掉最早勾选的那个 */
+function toggleSelect(id: number) {
+  if (isVersionSelected(id)) {
+    selectedIds.value = selectedIds.value.filter(x => x !== id)
+    return
+  }
+  if (selectedIds.value.length >= 2) {
+    selectedIds.value = [selectedIds.value[1], id]
+  } else {
+    selectedIds.value = [...selectedIds.value, id]
+  }
+}
+
+const changedSteps = computed(() => (diff.value?.steps ?? []).filter(s => s.type !== 'unchanged'))
+const diffCounts = computed(() => {
+  const counts = { added: 0, removed: 0, modified: 0 }
+  changedSteps.value.forEach((s) => {
+    if (s.type === 'added' || s.type === 'removed' || s.type === 'modified') counts[s.type]++
+  })
+  return counts
+})
+
+/** 对比两个版本：v1 为旧版本，v2 为新版本 */
+async function compare(v1: number, v2: number) {
+  diffLoading.value = true
+  diff.value = { v1, v2, steps: [] }
+  try {
+    const res: any = await request.get(`/sop/${sopId}/diff`, { params: { v1, v2 } })
+    if (res.code === 200 && res.data) {
+      diff.value = res.data
+    } else {
+      diff.value = null
+      ElMessage.error(res.message || '对比失败')
+    }
+  } catch (e: unknown) {
+    diff.value = null
+    ElMessage.error(e instanceof Error ? e.message : '对比失败')
+  } finally {
+    diffLoading.value = false
+  }
+}
+
+function compareSelected() {
+  const picked = selectedIds.value
+    .map(id => versions.value.find(v => v.id === id))
+    .filter((v): v is { version: number } => !!v)
+    .sort((x, y) => x.version - y.version)
+  if (picked.length === 2) compare(picked[0].version, picked[1].version)
+}
 
 const getStepNumber = (idx: number) => idx + 1
 
@@ -268,4 +418,25 @@ onMounted(async () => {
 
 .empty-state { text-align: center; padding: 60px 0; color: var(--color-text-light-muted); }
 .empty-sub { font-size: 13px; margin-top: 6px; }
+
+/* 版本对比 */
+.btn-compare { padding: 8px 16px; background: var(--color-bg-light-elevated); color: var(--color-primary); border: 1.5px solid var(--color-primary); border-radius: var(--radius-md); font-size: var(--font-size-sm); font-weight: 600; cursor: pointer; }
+.btn-compare:disabled { opacity: 0.5; cursor: default; }
+.version-select { margin-right: 12px; flex-shrink: 0; width: 16px; height: 16px; accent-color: var(--color-primary); cursor: pointer; }
+.diff-summary { margin-left: 12px; font-size: 13px; font-weight: 400; color: var(--color-text-light-muted); }
+.diff-list { display: flex; flex-direction: column; gap: 10px; }
+.diff-item { border: 1px solid var(--color-border-light); border-left-width: 4px; border-radius: var(--radius-md); padding: 12px 14px; }
+.diff-added { border-left-color: var(--color-success); }
+.diff-removed { border-left-color: var(--color-error); background: #FFF8F7; }
+.diff-modified { border-left-color: var(--color-warning); }
+.diff-item-head { display: flex; align-items: center; gap: 10px; }
+.diff-type { flex-shrink: 0; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #EEF1F6; color: var(--color-text-light-secondary); }
+.diff-added .diff-type { background: #E9F9EE; color: var(--color-success); }
+.diff-removed .diff-type { background: #FFECE8; color: var(--color-error); }
+.diff-modified .diff-type { background: #FFF6E0; color: var(--color-warning); }
+.diff-title { font-weight: 600; color: var(--color-text-light-primary); }
+.diff-detail { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; padding-left: 8px; }
+.diff-line { font-size: 13px; line-height: 1.6; white-space: pre-wrap; }
+.diff-line.old { color: var(--color-error); text-decoration: line-through; }
+.diff-line.new { color: var(--color-success); }
 </style>

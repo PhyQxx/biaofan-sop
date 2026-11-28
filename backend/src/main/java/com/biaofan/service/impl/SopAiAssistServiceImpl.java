@@ -18,6 +18,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -41,6 +42,18 @@ public class SopAiAssistServiceImpl implements SopAiAssistService {
     private final com.biaofan.mapper.SopExecutionMapper executionMapper;
     private final com.biaofan.mapper.ExecutionStepRecordMapper stepRecordMapper;
     private final ObjectMapper objectMapper;
+    private final com.biaofan.service.OrganizationService organizationService;
+    private final com.biaofan.service.NotificationService notificationService;
+
+    /** 组织问答：片段相关度低于该值视为不相关 */
+    private static final double MIN_RELEVANT_SCORE = 0.35;
+
+    /** 对外可访问的基础地址，用于把站内相对路径拼成完整地址（如给大模型读取执行照片） */
+    @Value("${app.public-base-url:}")
+    private String publicBaseUrl;
+    private final com.biaofan.service.SopExceptionService exceptionService;
+    private final com.biaofan.mapper.AiCallLogMapper aiCallLogMapper;
+    private final org.springframework.core.task.TaskExecutor taskExecutor;
 
     // ==================== AI 创建 SOP ====================
 
@@ -198,18 +211,28 @@ public class SopAiAssistServiceImpl implements SopAiAssistService {
 
     @Override
     public String getOrgQa(Long userId, Long orgId, String question) {
+        // 仅组织成员可检索本组织知识库
+        if (orgId == null || !organizationService.isMember(userId, orgId)) {
+            throw new com.biaofan.exception.ForbiddenException("无权访问该组织");
+        }
         AiModelConfig config = aiService.getEffectiveConfig(userId);
         AiModel model = aiModelFactory.getModel(config.getModelType());
-        
-        // 1. 获取问题的向量
-        AiResult embeddingResult = model.getEmbedding(question, config);
+
+        // 1. 获取问题的向量。必须与知识库索引使用同一个全局向量模型，否则维度不一致
+        AiModelConfig globalConfig = aiService.getGlobalConfig();
+        if (globalConfig == null) {
+            return "AI 服务尚未配置，暂时无法检索组织知识库。";
+        }
+        AiResult embeddingResult = aiModelFactory.getModel(globalConfig.getModelType())
+                .getEmbedding(question, globalConfig);
         if (!embeddingResult.isSuccess()) {
             log.error("Failed to generate embedding for QA: {}", embeddingResult.getError());
             return "AI 服务暂时繁忙，无法生成向量进行检索。";
         }
 
-        // 2. 向量检索 top-k 相关的 SOP 片段
-        List<VectorStore.SearchResult> results = vectorStore.search(embeddingResult.getEmbedding(), orgId, 5);
+        // 2. 向量检索 top-k 相关的 SOP 片段，相关度过低的不采用
+        List<VectorStore.SearchResult> results = new ArrayList<>(vectorStore.search(embeddingResult.getEmbedding(), orgId, 5));
+        results.removeIf(r -> r.getScore() != null && r.getScore() < MIN_RELEVANT_SCORE);
         
         if (results.isEmpty()) {
             return "抱歉，在您的组织知识库中未找到相关的 SOP 内容。";
@@ -237,11 +260,113 @@ public class SopAiAssistServiceImpl implements SopAiAssistService {
         return result.getContent();
     }
 
+    /**
+     * 组织问答流式版（4.5）：检索与同步版一致，回答部分流式生成。
+     * 检索（向量 + 上下文组装）在当前线程完成，生成部分交给 taskExecutor 异步执行。
+     */
+    @Override
+    public void getOrgQaStream(Long userId, Long orgId, String question,
+                               org.springframework.web.servlet.mvc.method.annotation.SseEmitter emitter) {
+        // 仅组织成员可检索本组织知识库
+        if (orgId == null || !organizationService.isMember(userId, orgId)) {
+            throw new com.biaofan.exception.ForbiddenException("无权访问该组织");
+        }
+        AiModelConfig config = aiService.getEffectiveConfig(userId);
+        AiModel model = aiModelFactory.getModel(config.getModelType());
+
+        // 1. 获取问题的向量。必须与知识库索引使用同一个全局向量模型，否则维度不一致
+        AiModelConfig globalConfig = aiService.getGlobalConfig();
+        if (globalConfig == null) {
+            sendStreamError(emitter, "AI 服务尚未配置，暂时无法检索组织知识库。");
+            emitter.complete();
+            return;
+        }
+        AiResult embeddingResult = aiModelFactory.getModel(globalConfig.getModelType())
+                .getEmbedding(question, globalConfig);
+        if (!embeddingResult.isSuccess()) {
+            log.error("Failed to generate embedding for QA: {}", embeddingResult.getError());
+            sendStreamError(emitter, "AI 服务暂时繁忙，无法生成向量进行检索。");
+            emitter.complete();
+            return;
+        }
+
+        // 2. 向量检索 top-k 相关的 SOP 片段，相关度过低的不采用
+        List<VectorStore.SearchResult> results = new ArrayList<>(vectorStore.search(embeddingResult.getEmbedding(), orgId, 5));
+        results.removeIf(r -> r.getScore() != null && r.getScore() < MIN_RELEVANT_SCORE);
+        if (results.isEmpty()) {
+            sendStreamDone(emitter, "抱歉，在您的组织知识库中未找到相关的 SOP 内容。");
+            emitter.complete();
+            return;
+        }
+
+        // 3. 构造增强上下文
+        StringBuilder context = new StringBuilder("以下是与提问相关的组织 SOP 知识片段：\n\n");
+        for (VectorStore.SearchResult res : results) {
+            context.append("--- 片段 (相关度: ").append(String.format("%.2f", res.getScore())).append(") ---\n");
+            context.append(res.getContent()).append("\n\n");
+        }
+
+        String systemPrompt = model.buildOrgQaSystemPrompt();
+        String userPrompt = context + "\n---\n用户提问：" + question;
+        List<Map<String, String>> messages = List.of(
+                Map.of("role", "system", "content", systemPrompt),
+                Map.of("role", "user", "content", userPrompt));
+
+        // 4. 异步流式生成回答
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            long start = System.currentTimeMillis();
+            try {
+                AiResult result = aiModelFactory.chatStream(messages, config, (delta) ->
+                        sendStreamEvent(emitter, "delta", Map.of("content", delta)));
+                try {
+                    com.biaofan.entity.AiCallLog callLog = new com.biaofan.entity.AiCallLog();
+                    callLog.setUserId(userId);
+                    callLog.setModelType(config.getModelType());
+                    callLog.setModelName(config.getModelName());
+                    callLog.setEndpoint("orgQaStream");
+                    callLog.setDurationMs((int) (System.currentTimeMillis() - start));
+                    callLog.setSuccess(result.isSuccess() ? 1 : 0);
+                    callLog.setCreatedAt(java.time.LocalDateTime.now());
+                    aiCallLogMapper.insert(callLog);
+                } catch (Exception e) {
+                    log.warn("[AI Usage] 用量记录写入失败: {}", e.getMessage());
+                }
+                if (result.isSuccess() && result.getContent() != null) {
+                    sendStreamDone(emitter, result.getContent());
+                } else {
+                    sendStreamError(emitter, "AI 服务暂时繁忙，请稍后再试。");
+                }
+            } catch (Exception e) {
+                log.error("[OrgQa Stream] 流式回答异常 userId={}", userId, e);
+                sendStreamError(emitter, "AI 服务暂时繁忙，请稍后再试。");
+            } finally {
+                emitter.complete();
+            }
+        }, taskExecutor);
+    }
+
+    private void sendStreamEvent(org.springframework.web.servlet.mvc.method.annotation.SseEmitter emitter,
+                                 String event, Object data) {
+        try {
+            emitter.send(org.springframework.web.servlet.mvc.method.annotation.SseEmitter
+                    .event().name(event).data(data));
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void sendStreamDone(org.springframework.web.servlet.mvc.method.annotation.SseEmitter emitter, String content) {
+        sendStreamEvent(emitter, "done", Map.of("content", content));
+    }
+
+    private void sendStreamError(org.springframework.web.servlet.mvc.method.annotation.SseEmitter emitter, String message) {
+        sendStreamEvent(emitter, "error", Map.of("message", message));
+    }
+
     @Override
     @org.springframework.transaction.annotation.Transactional
     public String diagnoseException(Long userId, Long exceptionId) {
-        com.biaofan.entity.SopException ex = exceptionMapper.selectById(exceptionId);
-        if (ex == null) throw new RuntimeException("异常记录不存在");
+        // 上报人、执行人或可处理人（SOP 创建者 / 组织管理员）才能诊断
+        com.biaofan.entity.SopException ex = exceptionService.getAccessible(userId, exceptionId);
         
         com.biaofan.entity.SopExecution exec = executionMapper.selectById(ex.getExecutionId());
         if (exec == null) throw new RuntimeException("执行记录不存在");
@@ -287,6 +412,7 @@ public class SopAiAssistServiceImpl implements SopAiAssistService {
         if (record.getImageUrl() == null || record.getImageUrl().isBlank()) {
             throw new RuntimeException("未上传图片，无法验证");
         }
+        String imageUrl = toPublicUrl(record.getImageUrl());
 
         AiModelConfig config = aiService.getEffectiveConfig(userId);
         AiModel model = aiModelFactory.getModel(config.getModelType());
@@ -303,7 +429,7 @@ public class SopAiAssistServiceImpl implements SopAiAssistService {
         Map<String, Object> imagePart = new HashMap<>();
         imagePart.put("type", "image_url");
         Map<String, String> imageUrlMap = new HashMap<>();
-        imageUrlMap.put("url", record.getImageUrl());
+        imageUrlMap.put("url", imageUrl);
         imagePart.put("image_url", imageUrlMap);
         userContent.add(imagePart);
 
@@ -324,7 +450,13 @@ public class SopAiAssistServiceImpl implements SopAiAssistService {
             record.setVerificationResult(parsed.getOrDefault("verdict", "fail"));
             record.setVerificationReason(parsed.getOrDefault("reason", ""));
             stepRecordMapper.updateById(record);
-            
+
+            // 验证未通过时提醒执行人
+            if ("fail".equals(record.getVerificationResult())) {
+                notificationService.createAndDispatch(userId, "image_verification_failed", "照片验证未通过",
+                        "步骤「" + record.getStepTitle() + "」的执行照片未通过 AI 验证：" + record.getVerificationReason(),
+                        "execution", record.getExecutionId());
+            }
             return parsed;
         } catch (Exception e) {
             log.error("Failed to parse AI verification response", e);
@@ -364,6 +496,18 @@ public class SopAiAssistServiceImpl implements SopAiAssistService {
         }
         
         return extractJson(result.getContent());
+    }
+
+    /**
+     * 把站内相对地址（/uploads/...）拼成外部可访问的完整地址
+     */
+    private String toPublicUrl(String url) {
+        if (url == null || url.isBlank()) return url;
+        if (url.startsWith("http://") || url.startsWith("https://")) return url;
+        if (publicBaseUrl == null || publicBaseUrl.isBlank()) {
+            throw new IllegalStateException("未配置 app.public-base-url，无法生成照片的完整地址");
+        }
+        return publicBaseUrl.replaceAll("/+$", "") + (url.startsWith("/") ? "" : "/") + url;
     }
 
     private void parseAndSaveReview(String raw, SopAiReview review) {

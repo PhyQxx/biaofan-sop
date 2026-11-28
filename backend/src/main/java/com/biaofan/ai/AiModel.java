@@ -39,6 +39,23 @@ public interface AiModel {
     AiResult chatMultiModal(List<Map<String, Object>> messages, AiModelConfig config);
 
     /**
+     * 流式对话（4.5）：模型每生成一段内容就通过 onDelta 回调推送给调用方
+     * @param messages 消息列表
+     * @param config 模型配置
+     * @param onDelta 增量内容回调
+     * @return 完整内容（流式结束后与各增量之和一致）；失败时 isSuccess 为 false
+     */
+    default AiResult chatStream(List<Map<String, String>> messages, AiModelConfig config,
+                                java.util.function.Consumer<String> onDelta) {
+        // 未实现流式的模型退化为一次性输出
+        AiResult result = chat(messages, config);
+        if (result.isSuccess() && result.getContent() != null) {
+            onDelta.accept(result.getContent());
+        }
+        return result;
+    }
+
+    /**
      * 构建多模态验证的系统提示词
      */
     default String buildVerifySystemPrompt() {

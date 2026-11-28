@@ -63,6 +63,84 @@ public abstract class AbstractOpenAiCompatibleModel implements AiModel {
     }
 
     @Override
+    public AiResult chatStream(List<Map<String, String>> messages, AiModelConfig config,
+                               java.util.function.Consumer<String> onDelta) {
+        if (config.getApiKey() == null || config.getApiKey().isBlank()) {
+            return AiResult.error(label() + " API Key 未配置");
+        }
+
+        String url = buildUrl(config.getApiUrl(), defaultApiUrl(), "/chat/completions");
+        String modelName = config.getModelName() != null && !config.getModelName().isBlank()
+                ? config.getModelName() : defaultModelName();
+
+        log.info("[AI Stream] Target URL: {}, Model: {}", url, modelName);
+
+        Map<String, Object> requestBody = new LinkedHashMap<>();
+        requestBody.put("model", modelName);
+        requestBody.put("messages", messages);
+        if (config.getTemperature() != null) {
+            requestBody.put("temperature", config.getTemperature());
+        }
+        requestBody.put("stream", true);
+
+        StringBuilder full = new StringBuilder();
+        try {
+            String bodyJson = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(requestBody);
+            java.net.http.HttpRequest request = java.net.http.HttpRequest.newBuilder()
+                    .uri(java.net.URI.create(url))
+                    .header("Content-Type", "application/json")
+                    .header("Authorization", "Bearer " + config.getApiKey())
+                    .timeout(java.time.Duration.ofSeconds(120))
+                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString(bodyJson))
+                    .build();
+
+            java.net.http.HttpResponse<java.util.stream.Stream<String>> response =
+                    HTTP_STREAM_CLIENT.send(request, java.net.http.HttpResponse.BodyHandlers.ofLines());
+
+            if (response.statusCode() / 100 != 2) {
+                String errorBody = response.body().limit(20).collect(java.util.stream.Collectors.joining("\n"));
+                return AiResult.error(label() + " API 错误 " + response.statusCode() + ": " + errorBody);
+            }
+
+            response.body().forEach(line -> {
+                if (!line.startsWith("data:")) return;
+                String data = line.substring(5).trim();
+                if (data.isEmpty() || "[DONE]".equals(data)) return;
+                try {
+                    var root = new com.fasterxml.jackson.databind.ObjectMapper().readTree(data);
+                    var choices = root.path("choices");
+                    if (choices.isArray() && !choices.isEmpty()) {
+                        String delta = choices.get(0).path("delta").path("content").asText("");
+                        if (!delta.isEmpty()) {
+                            full.append(delta);
+                            onDelta.accept(delta);
+                        }
+                    }
+                } catch (Exception ignored) {
+                    // 单行解析失败不影响整体流
+                }
+            });
+
+            if (full.length() == 0) {
+                return AiResult.error(label() + " 流式响应内容为空");
+            }
+            return AiResult.success(full.toString());
+        } catch (Exception e) {
+            log.error("[AI Stream] 流式调用失败: {}", e.getMessage(), e);
+            // 已有部分内容则视为成功返回
+            if (full.length() > 0) {
+                return AiResult.success(full.toString());
+            }
+            return AiResult.error(label() + " 流式调用失败: " + e.getMessage());
+        }
+    }
+
+    /** 流式调用专用客户端：SSE 长连接不共用带读超时的 restTemplate */
+    private static final java.net.http.HttpClient HTTP_STREAM_CLIENT = java.net.http.HttpClient.newBuilder()
+            .connectTimeout(java.time.Duration.ofSeconds(10))
+            .build();
+
+    @Override
     public AiResult chatMultiModal(List<Map<String, Object>> messages, AiModelConfig config) {
         if (config.getApiKey() == null || config.getApiKey().isBlank()) {
             return AiResult.error(label() + " API Key 未配置");
@@ -92,7 +170,9 @@ public abstract class AbstractOpenAiCompatibleModel implements AiModel {
         }
 
         String url = buildUrl(config.getApiUrl(), defaultApiUrl(), "/embeddings");
-        String modelName = defaultEmbeddingModelName(); // 优先使用默认向量模型，后续可扩展至配置
+        // 优先使用配置中指定的向量模型；为空时用该类型的默认向量模型
+        String modelName = config.getEmbeddingModelName() != null && !config.getEmbeddingModelName().isBlank()
+                ? config.getEmbeddingModelName() : defaultEmbeddingModelName();
 
         log.info("[AI Embedding] Target URL: {}, Model: {}", url, modelName);
 
