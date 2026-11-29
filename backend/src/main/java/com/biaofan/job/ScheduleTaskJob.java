@@ -133,7 +133,7 @@ public class ScheduleTaskJob {
             notificationMapper.insert(notif);
 
             // 发送外部通知（飞书/邮箱等）
-            notificationDispatcher.dispatch(task.getUserId(), notif.getTitle(), notif.getContent());
+            notificationDispatcher.dispatch(task.getUserId(), notif.getType(), notif.getTitle(), notif.getContent());
 
             // 被指派人：每人生成一条待执行任务（已有未完成的同一任务时不重复生成）并通知
             for (Long assigneeId : parseAssigneeIds(task.getAssigneeIds())) {
@@ -197,7 +197,7 @@ public class ScheduleTaskJob {
         notif.setIsRead(0);
         notif.setCreatedAt(LocalDateTime.now());
         notificationMapper.insert(notif);
-        notificationDispatcher.dispatch(assigneeId, notif.getTitle(), notif.getContent());
+        notificationDispatcher.dispatch(assigneeId, notif.getType(), notif.getTitle(), notif.getContent());
     }
 
     /** 解析被指派人 ID 数组；为空或格式异常时返回空列表 */

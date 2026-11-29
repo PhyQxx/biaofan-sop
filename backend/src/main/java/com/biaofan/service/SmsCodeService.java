@@ -1,5 +1,6 @@
 package com.biaofan.service;
 
+import com.biaofan.exception.BadRequestException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -43,7 +44,7 @@ public class SmsCodeService {
     public void send(String phone) {
         Boolean first = redisTemplate.opsForValue().setIfAbsent(RATE_PREFIX + phone, "1", RATE_TTL);
         if (!Boolean.TRUE.equals(first)) {
-            throw new RuntimeException("验证码发送过于频繁，请60秒后重试");
+            throw new BadRequestException("验证码发送过于频繁，请60秒后重试");
         }
         String code = String.format("%06d", SECURE_RANDOM.nextInt(1000000));
         redisTemplate.opsForValue().set(CODE_PREFIX + phone, code, CODE_TTL);
@@ -61,13 +62,13 @@ public class SmsCodeService {
      */
     public void verify(String phone, String code) {
         if (phone == null || code == null || code.isBlank()) {
-            throw new RuntimeException("验证码不能为空");
+            throw new BadRequestException("验证码不能为空");
         }
         String codeKey = CODE_PREFIX + phone;
         String attemptKey = ATTEMPT_PREFIX + phone;
         String cachedCode = redisTemplate.opsForValue().get(codeKey);
         if (cachedCode == null) {
-            throw new RuntimeException("验证码错误或已过期");
+            throw new BadRequestException("验证码错误或已过期");
         }
         if (!cachedCode.equals(code)) {
             Long attempts = redisTemplate.opsForValue().increment(attemptKey);
@@ -79,7 +80,7 @@ public class SmsCodeService {
                 redisTemplate.delete(codeKey);
                 redisTemplate.delete(attemptKey);
             }
-            throw new RuntimeException("验证码错误或已过期");
+            throw new BadRequestException("验证码错误或已过期");
         }
         redisTemplate.delete(codeKey);
         redisTemplate.delete(attemptKey);

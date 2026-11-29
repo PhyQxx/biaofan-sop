@@ -1,13 +1,13 @@
 server:
-  port: 8013
+  port: ${SERVER_PORT:8013}
 
 spring:
   profiles:
     active: dev
   datasource:
     url: ${MYSQL_URL:jdbc:mysql://127.0.0.1:3306/biaofan?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false}
-    username: root
-    password: ${DB_PASSWORD:123456}
+    username: ${MYSQL_USERNAME:root}
+    password: ${DB_PASSWORD:${MYSQL_PASSWORD:123456}}
     driver-class-name: com.mysql.cj.jdbc.Driver
     hikari:
       maximum-pool-size: 50
@@ -21,6 +21,7 @@ spring:
       host: ${REDIS_HOST:127.0.0.1}
       port: ${REDIS_PORT:6379}
       database: ${REDIS_DATABASE:0}
+      password: ${REDIS_PASSWORD:}
 
   servlet:
     multipart:
@@ -48,9 +49,10 @@ mybatis-plus:
       id-type: auto
 
 jwt:
-  # C-03: JWT secret 通过环境变量注入，避免硬编码
+  # C-03: JWT secret 通过环境变量注入，避免硬编码（≥32 字符，启动时校验）
   secret: ${JWT_SECRET:default-dev-secret-key-at-least-32-chars}
-  ttl: 86400000
+  # 访问令牌有效期（毫秒）；refresh token 有效期固定 7 天
+  ttl: ${JWT_TTL:86400000}
 
 ai:
   model:

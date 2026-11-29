@@ -24,6 +24,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  * SOP执行服务实现类
@@ -323,7 +325,30 @@ public class SopExecutionServiceImpl implements SopExecutionService {
                 .orderByDesc(SopExecution::getCreatedAt);
         if (status != null && !status.isEmpty()) q.eq(SopExecution::getStatus, status);
         Page<SopExecution> p = new Page<>(page, pageSize);
-        return executionMapper.selectPage(p, q);
+        Page<SopExecution> result = executionMapper.selectPage(p, q);
+        fillSopInfo(result.getRecords());
+        return result;
+    }
+
+    /**
+     * 批量填充列表展示字段（SOP 标题 / 业务分类 / 步骤数），
+     * 一次查询替代前端逐条请求 SOP 详情（4.1 消除 N+1）
+     */
+    private void fillSopInfo(List<SopExecution> records) {
+        if (records == null || records.isEmpty()) return;
+        Set<Long> sopIds = records.stream()
+                .map(SopExecution::getSopId).filter(Objects::nonNull).collect(Collectors.toSet());
+        if (sopIds.isEmpty()) return;
+        Map<Long, Sop> sopMap = sopMapper.selectBatchIds(sopIds).stream()
+                .collect(Collectors.toMap(Sop::getId, s -> s));
+        for (SopExecution exec : records) {
+            Sop sop = sopMap.get(exec.getSopId());
+            if (sop == null) continue;
+            exec.setSopTitle(sop.getTitle());
+            exec.setSopCategory(sop.getCategory());
+            List<?> steps = parseJson(sop.getContent(), List.class);
+            exec.setStepCount(steps != null ? steps.size() : 0);
+        }
     }
 
     @Override

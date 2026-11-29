@@ -275,24 +275,8 @@ const loadTasks = async () => {
       dispatchRes.data.forEach((d) => { if (d.executionId) dispatchedBy.set(d.executionId, d) })
     }
 
-    // 并行补全 SOP 标题、分类与步骤数
-    const sopMap: Record<number, any> = {}
-    const sopIds = [...new Set([...instances, ...executions].map((x: any) => x.sopId).filter(Boolean))]
-    await Promise.all(sopIds.map(async (sopId) => {
-      try {
-        const r: any = await request.get(`/sop/${sopId}`)
-        if (r?.code === 200 && r.data) sopMap[sopId] = r.data
-      } catch {
-        // SOP 取不到时卡片上显示占位文案
-      }
-    }))
-
+    // 标题 / 分类 / 步骤数已由列表接口填充（4.1 消除 N+1），前端不再逐条请求
     const decorate = (x: any, kind: TaskCard['kind'], periodText: string, dispatcherName?: string): TaskCard => {
-      const sop = sopMap[x.sopId]
-      let totalSteps = 0
-      try {
-        totalSteps = sop?.content ? JSON.parse(sop.content).length : 0
-      } catch { totalSteps = 0 }
       const started = parseDate(x.startedAt)
       return {
         key: `${kind}-${x.id}`,
@@ -300,14 +284,14 @@ const loadTasks = async () => {
         id: x.id,
         sopId: x.sopId,
         status: x.status,
-        sopTitle: sop?.title || '未命名 SOP',
-        category: sop?.category || '',
+        sopTitle: x.sopTitle || '未命名 SOP',
+        category: x.sopCategory || '',
         periodText,
         dispatcherName,
         startedAt: x.startedAt,
         deadline: x.deadline,
         currentStep: x.currentStep || 0,
-        totalSteps,
+        totalSteps: x.stepCount || 0,
         startedAtMs: started ? started.getTime() : 0,
       }
     }

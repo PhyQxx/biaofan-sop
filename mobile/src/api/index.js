@@ -280,6 +280,10 @@ export default {
   sop: {
     detail(id) {
       return request({ url: `/api/sop/${id}` })
+    },
+    // 对当前用户可见的已发布 SOP（个人 + 组织）
+    listTemplates(params) {
+      return request({ url: '/api/sop/templates', data: params })
     }
   },
 

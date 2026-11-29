@@ -20,6 +20,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.TemporalAdjusters;
 import java.util.*;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  * SOP实例服务实现类
@@ -52,7 +54,29 @@ public class SopInstanceServiceImpl implements SopInstanceService {
             q.eq(SopInstance::getStatus, status);
         }
         Page<SopInstance> p = new Page<>(page, pageSize);
-        return instanceMapper.selectPage(p, q);
+        Page<SopInstance> result = instanceMapper.selectPage(p, q);
+        fillSopInfo(result.getRecords());
+        return result;
+    }
+
+    /**
+     * 批量填充列表展示字段（SOP 标题 / 业务分类 / 步骤数），消除前端 N+1（4.1）
+     */
+    private void fillSopInfo(List<SopInstance> records) {
+        if (records == null || records.isEmpty()) return;
+        Set<Long> sopIds = records.stream()
+                .map(SopInstance::getSopId).filter(Objects::nonNull).collect(Collectors.toSet());
+        if (sopIds.isEmpty()) return;
+        Map<Long, Sop> sopMap = sopMapper.selectBatchIds(sopIds).stream()
+                .collect(Collectors.toMap(Sop::getId, s -> s));
+        for (SopInstance inst : records) {
+            Sop sop = sopMap.get(inst.getSopId());
+            if (sop == null) continue;
+            inst.setSopTitle(sop.getTitle());
+            inst.setSopCategory(sop.getCategory());
+            List<?> steps = parseJson(sop.getContent(), List.class);
+            inst.setStepCount(steps != null ? steps.size() : 0);
+        }
     }
 
     @Override

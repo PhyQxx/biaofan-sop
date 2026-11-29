@@ -20,7 +20,7 @@
       <div v-else-if="!orgs.length" class="empty-hint">暂无组织</div>
       <table v-else class="data-table">
         <thead>
-          <tr><th>ID</th><th>名称</th><th>所有者</th><th>成员数</th><th>创建时间</th></tr>
+          <tr><th>ID</th><th>名称</th><th>所有者</th><th>成员数</th><th>状态</th><th>创建时间</th><th>操作</th></tr>
         </thead>
         <tbody>
           <tr v-for="o in orgs" :key="o.id">
@@ -28,7 +28,17 @@
             <td>{{ o.name }}</td>
             <td>{{ o.ownerId }}</td>
             <td>{{ o.memberCount }}</td>
+            <td>
+              <span class="org-status" :class="o.status === 'disabled' ? 'disabled' : 'active'">
+                {{ o.status === 'disabled' ? '已停用' : '正常' }}
+              </span>
+            </td>
             <td>{{ formatDate(o.createdAt) }}</td>
+            <td>
+              <button class="btn-xs" :class="{ danger: o.status !== 'disabled' }" @click="toggleOrgStatus(o)">
+                {{ o.status === 'disabled' ? '启用' : '停用' }}
+              </button>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -106,6 +116,7 @@
  * 平台管理后台：组织列表 / AI 用量统计 / 审计日志（4.9）
  */
 import { ref, onMounted } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/api'
 
 const PAGE_SIZE = 20
@@ -149,6 +160,23 @@ async function loadOrgs() {
     }
   } finally {
     loadingOrgs.value = false
+  }
+}
+
+async function toggleOrgStatus(o: any) {
+  const target = o.status === 'disabled' ? 'active' : 'disabled'
+  const text = target === 'disabled'
+    ? `确定停用组织「${o.name}」吗？停用后将拒绝新的加入申请。`
+    : `确定启用组织「${o.name}」吗？`
+  try {
+    await ElMessageBox.confirm(text, '确认', { type: 'warning' })
+  } catch { return }
+  const res: any = await request.put(`/admin/platform/organizations/${o.id}/status`, { status: target })
+  if (res.code === 200) {
+    ElMessage.success(target === 'disabled' ? '已停用' : '已启用')
+    await loadOrgs()
+  } else {
+    ElMessage.error(res.message || '操作失败')
   }
 }
 

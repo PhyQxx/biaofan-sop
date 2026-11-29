@@ -1,0 +1,37 @@
+# 本地联调数据库：只启动 MySQL + Redis，后端/前端在本机用 mvn / npm 跑
+# 用法：
+#   cd docker && MYSQL_ROOT_PASSWORD=biaofan123 docker compose -f docker-compose.dev.yml up -d
+# 后端连接（默认值即指向本机）：
+#   application.yml 默认 jdbc:mysql://127.0.0.1:3306/biaofan + 密码 123456
+#   → 启动时用 DB_PASSWORD=biaofan123 mvn spring-boot:run，或改本文件密码为 123456
+# 首次联调：把三份迁移 SQL 导入后即可跑通主链路
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-biaofan123}
+      MYSQL_DATABASE: biaofan
+    volumes:
+      - mysql-dev-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-biaofan123}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  mysql-dev-data:

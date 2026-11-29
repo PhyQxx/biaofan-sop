@@ -178,6 +178,26 @@ export const aiChatStream = (
     return consumeSse(res, { onDelta })
   })
 
+/** 执行指导流式版（4.5）：逐段回调，最终 resolve 完整指导文本 */
+export const streamExecuteGuidance = (
+  data: AiExecuteGuidanceRequest,
+  onDelta?: (delta: string) => void,
+): Promise<string> =>
+  fetch('/api/ai/sop/execute/guidance/stream', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${localStorage.getItem('bf_token') ?? ''}`,
+    },
+    body: JSON.stringify(data),
+  }).then(async (res) => {
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ message: '请求失败' }))
+      throw new Error(err.message || '请求失败')
+    }
+    return consumeSse(res, { onDelta })
+  })
+
 // ========== 通用对话 ==========
 
 export interface AiChatRequest {

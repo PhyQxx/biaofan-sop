@@ -73,6 +73,25 @@ public class AiController {
     }
 
     /**
+     * AI 执行指导流式版（4.5）
+     * POST /api/ai/sop/execute/guidance/stream → SSE 事件流：delta / done / error
+     *
+     * Body: { stepTitle, stepDescription, stepIndex, totalSteps, checkData?, notes?, modelType? }
+     */
+    @PostMapping("/sop/execute/guidance/stream")
+    public org.springframework.web.servlet.mvc.method.annotation.SseEmitter executeGuidanceStream(
+            @AuthenticationPrincipal Long userId,
+            @Valid @RequestBody SopAiAssistRequest request) {
+        if (isAiRateLimited(userId)) {
+            throw new com.biaofan.exception.ForbiddenException("AI 请求过于频繁，请稍后再试");
+        }
+        org.springframework.web.servlet.mvc.method.annotation.SseEmitter emitter =
+                new org.springframework.web.servlet.mvc.method.annotation.SseEmitter(0L);
+        sopAiAssistService.getExecuteGuidanceStream(userId, request, emitter);
+        return emitter;
+    }
+
+    /**
      * AI 发布审核
      * POST /api/ai/sop/review
      *

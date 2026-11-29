@@ -1,6 +1,7 @@
 package com.biaofan.config;
 
 import com.biaofan.dto.Result;
+import com.biaofan.exception.BadRequestException;
 import com.biaofan.exception.ForbiddenException;
 import com.biaofan.exception.NotFoundException;
 import jakarta.validation.ConstraintViolationException;
@@ -30,6 +31,12 @@ public class GlobalExceptionHandler {
         return Result.fail(403, e.getMessage());
     }
 
+    @ExceptionHandler(BadRequestException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public Result<Void> handleBadRequest(BadRequestException e) {
+        return Result.fail(400, e.getMessage());
+    }
+
     @ExceptionHandler(AuthenticationException.class)
     @ResponseStatus(HttpStatus.UNAUTHORIZED)
     public Result<Void> handleAuthentication(AuthenticationException e) {
@@ -40,7 +47,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BadCredentialsException.class)
     @ResponseStatus(HttpStatus.UNAUTHORIZED)
     public Result<Void> handleBadCredentials(BadCredentialsException e) {
-        return Result.fail(401, "用户名或密码错误");
+        return Result.fail(401, e.getMessage());
     }
 
     @ExceptionHandler(AccessDeniedException.class)

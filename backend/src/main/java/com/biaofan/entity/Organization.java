@@ -23,6 +23,8 @@ public class Organization {
 
     /** 组织类型: company (公司), department (部门) */
     private String type;
+    /** active 正常 / disabled 停用（停用后拒绝加入） */
+    private String status;
     
     private Long ownerId;
     

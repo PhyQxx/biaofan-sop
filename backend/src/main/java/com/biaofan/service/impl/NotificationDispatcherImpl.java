@@ -70,6 +70,17 @@ public class NotificationDispatcherImpl implements NotificationDispatcher {
     @Override
     @Async("taskExecutor")
     public void dispatch(Long userId, String title, String content) {
+        dispatch(userId, null, title, content);
+    }
+
+    /**
+     * 按用户配置分发到第三方渠道（Webhook / 邮件）。
+     * 类型订阅（4.8）：triggerConfig 为 JSON 数组（订阅的通知类型）；
+     * 为空或解析失败视为订阅全部。
+     */
+    @Override
+    @Async("taskExecutor")
+    public void dispatch(Long userId, String type, String title, String content) {
         SopNotificationConfig config = configMapper.selectOne(
                 new LambdaQueryWrapper<SopNotificationConfig>()
                         .eq(SopNotificationConfig::getUserId, userId)
@@ -78,9 +89,36 @@ public class NotificationDispatcherImpl implements NotificationDispatcher {
         if (config == null || !Boolean.TRUE.equals(config.getEnabled())) {
             return;
         }
+        if (!isSubscribed(config.getTriggerConfig(), type)) {
+            return;
+        }
 
         sendWebhook(config, title, content);
         sendEmail(config, title, content);
+    }
+
+    /**
+     * 类型订阅判断：triggerConfig 为 JSON 字符串数组；
+     * 为空 / 非数组 / 空数组都视为"订阅全部"
+     */
+    static boolean isSubscribed(String triggerConfig, String type) {
+        if (triggerConfig == null || triggerConfig.isBlank() || type == null) {
+            return true;
+        }
+        try {
+            var node = new com.fasterxml.jackson.databind.ObjectMapper().readTree(triggerConfig);
+            if (!node.isArray() || node.isEmpty()) {
+                return true;
+            }
+            for (var item : node) {
+                if (type.equals(item.asText())) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (Exception e) {
+            return true;
+        }
     }
 
     /**

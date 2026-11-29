@@ -8,6 +8,11 @@
       <text>📤 有 {{ pendingDraftsCount }} 条待同步草稿，点击同步</text>
     </view>
 
+    <view class="library-entry" @click="goLibrary">
+      <text>📚 SOP 库与派发</text>
+      <text class="arrow">></text>
+    </view>
+
     <view class="tabs">
       <view class="tab" :class="{ active: currentTab === 'pending' }" @click="switchTab('pending')">
         待执行({{ pendingList.length }})
@@ -185,7 +190,7 @@ export default {
             .map(d => d.executionId).filter(Boolean)
         )
         this.allTasks = this.mergeTasks(recordsOf(instRes), execRes ? recordsOf(execRes) : [])
-        await this.fillSopInfo(this.allTasks)
+        this.fillDisplayFields(this.allTasks)
 
         const draftStore = useDraftStore()
         this.hasPendingDrafts = draftStore.hasPendingDrafts
@@ -223,52 +228,28 @@ export default {
     },
 
     /**
-     * 并发补全 SOP 标题与步骤数，每批 5 个，避免瞬间发出大量请求
+     * 补展示字段：标题 / 步骤数已由后端列表接口填充（消除 N+1），前端只算周期文案
      */
-    async fillSopInfo(tasks) {
-      const sopMap = {}
-      const sopIds = [...new Set(tasks.map(t => t.sopId).filter(Boolean))]
-      for (let i = 0; i < sopIds.length; i += 5) {
-        const batch = sopIds.slice(i, i + 5)
-        await Promise.all(batch.map(async (sopId) => {
-          try {
-            const r = await api.sop.detail(sopId)
-            if (r.code === 200) sopMap[sopId] = r.data
-          } catch (e) {
-            // 取不到 SOP 信息时卡片显示占位文案
-          }
-        }))
-      }
-
-      tasks.forEach((t) => {
-        const sop = sopMap[t.sopId]
-        t.sopTitle = sop ? sop.title : 'SOP'
-        if (t.kind === 'instance') {
-          t.periodText = this.formatPeriod(t)
-        } else {
-          t.periodText = this.dispatchedIds.has(t.id) ? '组织派发' : '单次执行'
-        }
-        let steps = []
-        try {
-          steps = (sop && sop.content && sop.content !== 'null') ? JSON.parse(sop.content) : []
-        } catch (e) {
-          steps = []
-        }
-        t.totalSteps = Array.isArray(steps) ? steps.length : 0
-      })
+    goLibrary() {
+      uni.navigateTo({ url: '/pages/library/library' })
     },
 
     switchTab(tab) {
       this.currentTab = tab
     },
 
-    goExecute(task) {
-      if (task.kind === 'execution') {
-        uni.navigateTo({ url: `/pages/execute/execute?executionId=${task.id}` })
-      } else {
-        uni.navigateTo({ url: `/pages/execute/execute?instanceId=${task.id}&sopId=${task.sopId}` })
-      }
+    fillDisplayFields(tasks) {
+      tasks.forEach((t) => {
+        if (t.kind === 'instance') {
+          t.periodText = this.formatPeriod(t)
+        } else {
+          t.periodText = this.dispatchedIds.has(t.id) ? '组织派发' : '单次执行'
+        }
+        if (!t.sopTitle) t.sopTitle = 'SOP'
+        t.totalSteps = t.stepCount || 0
+      })
     },
+
 
     onRefresh() {
       this.refreshing = true
@@ -349,4 +330,26 @@ export default {
 .progress-text { font-size: 24rpx; color: #999; width: 70rpx; text-align: right; }
 .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 150rpx 0; color: #999; }
 .empty-state .icon { font-size: 120rpx; margin-bottom: 20rpx; }
+
+.library-entry {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #FFFFFF;
+  margin: 20rpx 30rpx 0;
+  padding: 24rpx 28rpx;
+  border-radius: 12rpx;
+  box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.05);
+}
+
+.library-entry text:first-child {
+  font-size: 28rpx;
+  color: #4A90E2;
+  font-weight: bold;
+}
+
+.library-entry .arrow {
+  color: #C5C5C5;
+  font-size: 28rpx;
+}
 </style>

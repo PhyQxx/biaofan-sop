@@ -158,11 +158,30 @@ public class AdminPlatformController {
             item.put("id", o.getId());
             item.put("name", o.getName());
             item.put("ownerId", o.getOwnerId());
+            item.put("status", o.getStatus());
             item.put("memberCount", memberCounts.getOrDefault(o.getId(), 0L));
             item.put("createdAt", o.getCreatedAt());
             return item;
         }).toList();
         return Result.ok(Map.of("records", orgs, "total", result.getTotal()));
+    }
+
+    /**
+     * 停用 / 启用组织（停用后拒绝邀请码加入与加入申请）
+     */
+    @PutMapping("/organizations/{id}/status")
+    public Result<Void> setOrgStatus(
+            @PathVariable Long id,
+            @RequestBody Map<String, String> body) {
+        String status = body.get("status");
+        if (!"active".equals(status) && !"disabled".equals(status)) {
+            return Result.fail(400, "状态只能是 active 或 disabled");
+        }
+        Organization org = organizationMapper.selectById(id);
+        if (org == null) return Result.fail(404, "组织不存在");
+        org.setStatus(status);
+        organizationMapper.updateById(org);
+        return Result.ok();
     }
 
     // ========== 审计日志 ==========

@@ -59,6 +59,14 @@
       }
     },
     {
+      "path": "pages/library/library",
+      "style": {
+        "navigationBarTitleText": "SOP 库",
+        "navigationBarBackgroundColor": "#4A90E2",
+        "navigationBarTextStyle": "white"
+      }
+    },
+    {
       "path": "pages/mine/drafts",
       "style": {
         "navigationBarTitleText": "离线草稿",

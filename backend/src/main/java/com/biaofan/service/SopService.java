@@ -91,7 +91,7 @@ public interface SopService {
     void reject(Long id, Long reviewerId, String comment);
 
     /**
-     * 回收站：当前用户创建的、已软删除的 SOP 列表（4.8）
+     * 回收站：本人创建的、或本人管理的组织内被删除的 SOP（4.8）
      */
     List<Sop> getRecycleBin(Long userId);
 

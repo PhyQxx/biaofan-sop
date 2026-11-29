@@ -180,10 +180,11 @@
 import { ref, computed, watch } from 'vue'
 import {
   generateSopByAi,
-  getExecuteGuidance,
+  streamExecuteGuidance,
   reviewSopByAi,
   type AiReviewResponse
 } from '@/api/ai'
+import { ElMessage } from 'element-plus'
 
 const props = defineProps<{ sopId?: number; visibleTabs?: string[]; autoFillExecute?: { stepTitle: string; stepDescription: string; stepIndex: number; totalSteps: number } }>()
 
@@ -250,22 +251,27 @@ const guidanceError = ref('')
 async function handleGuidance() {
   guidanceLoading.value = true
   guidanceError.value = ''
+  guidanceResult.value = ''
   try {
-    const res = await getExecuteGuidance({
-      ...executeForm.value,
-      stepIndex: (executeForm.value.stepIndex || 1) - 1  // 0-based
-    })
-    if (res.code === 200) {
-      guidanceResult.value = res.data
-      const keyPoints = stripThinking(res.data)
-      emit('guidance-ready', res.data)
-      emit('notes-ready', keyPoints)
-    } else {
-      guidanceError.value = res.message || '指导失败'
-    }
+    // 流式指导（4.5）：逐段追加，结束后发 guidance-ready / notes-ready
+    const full = await streamExecuteGuidance(
+      {
+        ...executeForm.value,
+        stepIndex: (executeForm.value.stepIndex || 1) - 1,  // 0-based
+      },
+      (delta) => {
+        guidanceResult.value += delta
+      },
+    )
+    guidanceResult.value = full
+    const keyPoints = stripThinking(full)
+    emit('guidance-ready', full)
+    emit('notes-ready', keyPoints)
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : '请求失败'
-    guidanceError.value = msg
+    // 已有部分流式内容时保留，错误单独提示
+    if (!guidanceResult.value) guidanceError.value = msg
+    else ElMessage.warning(msg)
   } finally {
     guidanceLoading.value = false
   }

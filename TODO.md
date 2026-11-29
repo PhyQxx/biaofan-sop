@@ -8,11 +8,11 @@
 
 | 阶段 | 内容 | 状态 |
 |---|---|---|
-| 0 | 工程基础 | 0.1 完成，0.2 待你确认 |
+| 0 | 工程基础 | 完成（0.2 改为"旧库升级脚本"，已应用到你的线上库） |
 | 1 | 越权与数据泄露修复 | 完成 |
 | 2 | 三端接口对齐 | 完成（2.9 随 4.3 一起做） |
 | 3 | 逻辑缺陷修复 | 完成；**部署前必须先执行 `backend/sql/migrations/20261129_phase3.sql`** |
-| 4 | 新功能 | 4.1–4.10 全部完成（143 个后端测试通过）；**部署前需按顺序执行 `backend/sql/migrations/` 下的 3 份迁移 SQL**；仅剩依赖外部服务商的推送下发与真实短信网关 |
+| 4 | 新功能 | 4.1–4.10 完成（143 个后端测试通过）+ 性能 / 体验补全；**部署前需按顺序执行 `backend/sql/migrations/` 下的 3 份迁移 SQL**；仅剩依赖外部服务商的推送下发与真实短信网关 |
 
 推进顺序：0 → 1 → 2 → 3 → 4。
 
@@ -24,13 +24,17 @@
 - **三端都没有做端到端联调**：本机没有可用的 MySQL，系统没有真正跑起来过。页面逻辑是按接口契约对齐的，首次联调时请重点走一遍"注册 → 登录 → 创建 SOP → 执行 → 异常上报 → 积分"这条主链路
 - 所有改动都在工作区，**尚未提交**
 
-### 部署清单（两份迁移 SQL 按顺序执行）
+### 部署清单（迁移 SQL 按顺序执行）
 
 ```
 mysql -u<用户> -p <数据库> < backend/sql/migrations/20261129_phase3.sql
 mysql -u<用户> -p <数据库> < backend/sql/migrations/20261130_phase4.sql
 mysql -u<用户> -p <数据库> < backend/sql/migrations/20261201_phase5.sql
 ```
+
+> 你的线上库（mysql.pnkx.top:13306/biaofan）结构早于 phase3，已于 2026-11-29 直接应用
+> `backend/sql/migrations/20261201_legacy_upgrade.sql` 一次性补齐（12 处加列 + 3 张新表 + 存量回填）。
+> 全新部署的库：先跑上面 3 份，再跑 `20261201_legacy_upgrade.sql` 即可（旧库只需这一份）。
 
 Docker 一键部署见 `docker/docker-compose.yml` 头部注释；CI 见 `.github/workflows/ci.yml`。
 
@@ -44,7 +48,7 @@ Docker 一键部署见 `docker/docker-compose.yml` 头部注释；CI 见 `.githu
 ## 阶段 0：工程基础
 
 - [x] 0.1 锁定构建环境：`backend/pom.xml` 升级 Lombok 到 1.18.46 并显式声明注解处理器（JDK 23+ 默认不再自动启用 classpath 上的处理器）
-- [ ] 0.2 基线建表脚本 ⚠️：需要你提供数据库连接导出 schema，或确认按实体推导
+- [x] 0.2 旧库升级脚本（`backend/sql/migrations/20261201_legacy_upgrade.sql`）：已连上线上库核对实际结构，一次性补齐 sop.share_scope/period/deleted、sop_execution.instance_id、sop_dispatch.assignee_id/execution_id、sop_exception.step_index/image_urls/ai_diagnosis、schedule_task.assignee_ids、user.status、organization 六列、ai_model_config.embedding_model_name、marketplace_template.content/sop_version、gamification_score_history.org_id，并新建 ai_call_log / organization_join_request / sop_vector_store 三张缺失表；已应用到线上库并验证
 
 ## 阶段 1：越权与数据泄露
 
@@ -159,6 +163,14 @@ Docker 一键部署见 `docker/docker-compose.yml` 头部注释；CI 见 `.githu
 - **定时任务指派**：`POST /api/schedule/tasks` 的请求体可带 `assigneeIds`（用户 ID 数组，仅限组织 SOP），到点时为每人生成一条待执行任务
 - **派发接口**：`POST /api/sop/batch-dispatch` 可带 `deadline`（ISO 时间）；`GET /api/sop/dispatches` 的返回结构有变化，现在是带执行单状态的视图
 
+## 性能与体验补全（联调前最后一批）
+
+- [x] 列表接口消除前端 N+1（4.1）：执行单 / 周期实例列表接口批量填充 SOP 标题、业务分类、步骤数；PC 执行台与移动端首页 / 记录页不再逐条请求 SOP 详情
+- [x] SopAiPanel 执行指导接入流式（4.5）：后端 `POST /api/ai/sop/execute/guidance/stream`，指导文本逐段出现
+- [x] 通知类型订阅（4.8）：个人中心"设置"可勾选订阅的通知类型（派发 / 逾期 / 异常 / 审核 / 定时），triggerConfig 为 JSON 数组；不勾 = 全部；Webhook / 邮件分发按订阅过滤
+- [x] 本地联调数据库编排：`docker/docker-compose.dev.yml`（仅 MySQL + Redis，端口暴露本机）
+- [x] 组织停用（4.9 补全）：⚠️ 迁移 SQL `20261201_phase5.sql`；平台管理后台可停用 / 启用组织，停用后拒绝邀请码加入与加入申请
+
 ## 阶段 4：新功能
 
 - [x] 4.1 管理者视角：
@@ -169,7 +181,8 @@ Docker 一键部署见 `docker/docker-compose.yml` 头部注释；CI 见 `.githu
 - [x] 4.2 组织管理：角色管理（所有者可设 / 撤管理员）、移除成员（管理员只能移除普通成员）、退出组织（所有者需先转让）、转让所有权（双方角色互换并通知）、部门树展示与创建部门；均有对应接口与权限校验，成员角色变更 / 移出 / 转让会发通知
 - [x] 4.2 加入组织审批（⚠️ 迁移 SQL `20261201_phase5.sql`）：`POST /api/organizations/join` 改为提交审批申请（组织管理员收到通知）；管理员在组织管理页审批（通过 / 驳回可填原因）；申请人可在加入页查看审批进度；通过后申请人成为组织成员并收到通知
 - [x] 4.3 SOP 库页面：PC 侧边栏"SOP 库"（`/sops`）——关键词搜索（标题/描述）、分类与状态筛选、分页、Excel 单 SOP 导出与批量导入；工作台"查看全部"已指向此页（2.9 同步完成）
-- [x] 4.3 业务分类与执行周期拆分（⚠️ 迁移 SQL `20261201_phase5.sql` 含存量回填）：SOP 新增 `period` 字段（none / daily / weekly / monthly / yearly）驱动周期实例生成，`category` 解放为业务分类（安全 / 卫生 / 设备 / 服务 / 培训 / 其他）；编辑器拆分为两个选择器，工作台卡片与 SOP 库同步展示；周期实例生成查询已改用 `period`。移动端 SOP 库 / 派发入口未做
+- [x] 4.3 业务分类与执行周期拆分（⚠️ 迁移 SQL `20261201_phase5.sql` 含存量回填）：SOP 新增 `period` 字段（none / daily / weekly / monthly / yearly）驱动周期实例生成，`category` 解放为业务分类（安全 / 卫生 / 设备 / 服务 / 培训 / 其他）；编辑器拆分为两个选择器，工作台卡片与 SOP 库同步展示；周期实例生成查询已改用 `period`
+- [x] 移动端 SOP 库 + 派发入口：首页新增"SOP 库与派发"入口 → 新页面（两个 Tab）：SOP 库浏览并一键开始执行；"派发给我的"列表直达执行
 - [x] 4.4 检查项端到端打通：PC 编辑器每个步骤可添加检查项（名称 + 必填），保存为对象格式；服务端校验步骤结构（标题必填 ≤100 字、时长 ≥0、检查项 ≤20 个且有名称）；PC 执行页按对象渲染（勾选 / 文本 / 数字），移动端对照展示。完整表单设计器（字段类型定义）未做
 - [x] 4.5 实时能力：
   - [x] SSE 通知流：`NotificationStreamService` + `/api/notifications/stream`，PC 端实时收通知并刷新未读数，断线 30 秒重连、轮询兜底
@@ -177,6 +190,6 @@ Docker 一键部署见 `docker/docker-compose.yml` 头部注释；CI 见 `.githu
 - [x] 4.6 找回密码 + token 续期：`POST /api/auth/reset-password`（短信验证码校验，依赖短信网关发码，开发环境可用 SMS_DEV_LOG_CODE 查看验证码）；登录页新增"忘记密码"入口；PC 与移动端登录均改用 login-with-refresh，401 时静默续期并重试一次
   - [ ] 真实短信网关：需要服务商账号
 - [x] 4.7 导入导出：SOP 导出 Excel（`GET /api/sop/{id}/export`）与 Excel 导入为草稿（`POST /api/sop/import`，模板列：序号 / 步骤标题 / 说明 / 时长 / 检查项）；PC SOP 库页有导入按钮与 CSV 模板下载。Word 导入、SOP 导出 PDF 未做；执行报告 Excel 已在 `/api/sop/statistics/export`
-- [x] 4.8 审计日志 + 软删除：`AdminAuditAspect` 自动记录所有管理后台写操作（操作人 / 动作 / 目标 / IP）；SOP 表 `@TableLogic deleted` 软删除；回收站界面已做（SOP 库页"回收站"对话框：恢复 / 彻底删除，后端 `GET /api/sop/recycle-bin`、`POST /api/sop/{id}/restore`、`DELETE /api/sop/{id}/purge`）
-- [x] 4.9 平台管理后台：PC 侧边栏"用户管理"（搜索 / 设角色 / 封禁解封 / 重置密码）与"平台数据"（组织列表 + AI 用量统计按天按用户 + 审计日志）；用户表新增 `status` 列，封禁后无法登录；AI 调用（含流式）写入 `ai_call_log` 表
+- [x] 4.8 审计日志 + 软删除：`AdminAuditAspect` 自动记录所有管理后台写操作（操作人 / 动作 / 目标 / IP）；SOP 表 `@TableLogic deleted` 软删除；回收站界面已做（SOP 库页"回收站"对话框：恢复 / 彻底删除，后端 `GET /api/sop/recycle-bin`、`POST /api/sop/{id}/restore`、`DELETE /api/sop/{id}/purge`）；组织管理员可见并处理本组织内被删的 SOP
+- [x] 4.9 平台管理后台：PC 侧边栏"用户管理"（搜索 / 设角色 / 封禁解封 / 重置密码）与"平台数据"（组织列表 + 组织停用 / 启用（⚠️ 迁移 SQL `20261201_phase5.sql`，停用后拒绝加入）+ AI 用量统计按天按用户 + 审计日志）；用户表新增 `status` 列，封禁后无法登录；AI 调用（含流式）写入 `ai_call_log` 表
 - [x] 4.10 工程收尾：Docker（`backend/Dockerfile`、`frontend/Dockerfile`、`docker/docker-compose.yml` 含 MySQL/Redis/后端/前端）；CI（`.github/workflows/ci.yml`：后端测试 + PC 构建 + 移动端构建）；删除死代码（`IotController`、`StatusConstants`、`HelloWorld.vue`、`ExportView.vue`、`SopVersionsView.vue`、`MarketplaceLayout.vue`、未实现的 `selectByUserId`、未用的排行榜缓存表实体）；`CLAUDE.md` / `GEMINI.md` 已重写为与现状一致

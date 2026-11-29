@@ -159,7 +159,21 @@
       <div class="settings-card" style="margin-top:16px">
         <div class="settings-title">🔔 通知设置</div>
         <div class="settings-group">
-          <label class="settings-label">Webhook 通知</label>
+          <label class="settings-label">通知类型订阅</label>
+          <div class="trigger-grid">
+            <label
+              v-for="opt in NOTIF_TYPE_OPTIONS"
+              :key="opt.key"
+              class="trigger-check"
+              :class="{ checked: notifForm.triggerTypes.includes(opt.key) }"
+            >
+              <input type="checkbox" :value="opt.key" v-model="notifForm.triggerTypes" />
+              {{ opt.label }}
+            </label>
+          </div>
+          <p class="settings-hint">不勾选任何类型 = 推送全部通知</p>
+
+          <label class="settings-label" style="margin-top:14px">Webhook 通知</label>
           <select v-model="notifForm.platform" class="settings-input">
             <option value="feishu">飞书</option>
             <option value="dingtalk">钉钉</option>
@@ -408,7 +422,17 @@ const notifForm = reactive({
   webhookEnabled: false,
   email: '',
   emailEnabled: false,
+  // 通知类型订阅（4.8）：勾选的类型才会推送到 Webhook / 邮箱；全不勾 = 订阅全部
+  triggerTypes: [] as string[],
 })
+
+const NOTIF_TYPE_OPTIONS = [
+  { key: 'execution_assigned', label: '任务派发' },
+  { key: 'execution_overdue', label: '任务逾期' },
+  { key: 'exception_reported', label: '异常上报' },
+  { key: 'sop_review_requested', label: '审核申请' },
+  { key: 'schedule_triggered', label: '定时提醒' },
+]
 
 async function loadSettings() {
   try {
@@ -432,6 +456,13 @@ async function loadSettings() {
       notifForm.webhookEnabled = !!c.enabled
       notifForm.email = c.email || ''
       notifForm.emailEnabled = !!c.enabled && !!c.email
+      // 解析类型订阅（JSON 数组；空 / 异常 = 全部）
+      try {
+        const types = c.triggerConfig ? JSON.parse(c.triggerConfig) : []
+        notifForm.triggerTypes = Array.isArray(types) ? types : []
+      } catch {
+        notifForm.triggerTypes = []
+      }
     }
   } catch (e) {
     console.error('[ProfileView] fetchProfile notification config failed:', e)
@@ -516,6 +547,7 @@ async function saveWebhook() {
       webhookUrl: notifForm.webhookUrl,
       secret: notifForm.secret || null,
       botName: notifForm.botName || null,
+      triggerConfig: JSON.stringify(notifForm.triggerTypes),
     })
     if (res.code === 200) ElMessage.success('Webhook 已保存')
     else ElMessage.error(res.message || '保存失败')
@@ -531,6 +563,7 @@ async function saveEmail() {
       secret: notifForm.secret || null,
       botName: notifForm.botName || null,
       email: notifForm.email,
+      triggerConfig: JSON.stringify(notifForm.triggerTypes),
     })
     if (res.code === 200) ElMessage.success('邮箱已保存')
     else ElMessage.error(res.message || '保存失败')

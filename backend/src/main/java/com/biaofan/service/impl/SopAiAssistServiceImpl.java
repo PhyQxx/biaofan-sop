@@ -128,6 +128,56 @@ public class SopAiAssistServiceImpl implements SopAiAssistService {
         return result.getContent();
     }
 
+    /**
+     * 执行指导流式版（4.5）：提示词与同步版一致，生成部分交给 taskExecutor 异步流式推送
+     */
+    @Override
+    public void getExecuteGuidanceStream(Long userId, SopAiAssistRequest request,
+                                         org.springframework.web.servlet.mvc.method.annotation.SseEmitter emitter) {
+        AiModelConfig config = aiService.getEffectiveConfig(userId);
+        if (request.getModelType() != null) {
+            config.setModelType(request.getModelType());
+        }
+
+        AiModel model = aiModelFactory.getModel(config.getModelType());
+        String systemPrompt = model.buildExecuteSystemPrompt();
+        String userPrompt = buildExecuteUserPrompt(request);
+        List<Map<String, String>> messages = List.of(
+                Map.of("role", "system", "content", systemPrompt),
+                Map.of("role", "user", "content", userPrompt));
+
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            long start = System.currentTimeMillis();
+            try {
+                AiResult result = aiModelFactory.chatStream(messages, config, (delta) ->
+                        sendStreamEvent(emitter, "delta", Map.of("content", delta)));
+                try {
+                    com.biaofan.entity.AiCallLog callLog = new com.biaofan.entity.AiCallLog();
+                    callLog.setUserId(userId);
+                    callLog.setModelType(config.getModelType());
+                    callLog.setModelName(config.getModelName());
+                    callLog.setEndpoint("guidanceStream");
+                    callLog.setDurationMs((int) (System.currentTimeMillis() - start));
+                    callLog.setSuccess(result.isSuccess() ? 1 : 0);
+                    callLog.setCreatedAt(java.time.LocalDateTime.now());
+                    aiCallLogMapper.insert(callLog);
+                } catch (Exception e) {
+                    log.warn("[AI Usage] 用量记录写入失败: {}", e.getMessage());
+                }
+                if (result.isSuccess() && result.getContent() != null) {
+                    sendStreamDone(emitter, result.getContent());
+                } else {
+                    sendStreamError(emitter, "AI 服务暂时繁忙，请稍后再试");
+                }
+            } catch (Exception e) {
+                log.error("[Guidance Stream] 流式指导异常 userId={}", userId, e);
+                sendStreamError(emitter, "AI 服务暂时繁忙，请稍后再试");
+            } finally {
+                emitter.complete();
+            }
+        }, taskExecutor);
+    }
+
     private String buildExecuteUserPrompt(SopAiAssistRequest req) {
         StringBuilder sb = new StringBuilder();
         sb.append("正在执行 SOP 步骤（第 ").append(req.getStepIndex() + 1)

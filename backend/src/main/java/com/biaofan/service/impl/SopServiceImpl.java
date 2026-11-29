@@ -354,7 +354,8 @@ public class SopServiceImpl implements SopService {
      */
     @Override
     public List<Sop> getRecycleBin(Long userId) {
-        return sopMapper.selectDeletedByUser(userId);
+        // 创建者视角 + 组织管理员视角（4.8 补全）
+        return sopMapper.selectDeletedVisible(userId, organizationService.listAdminOrgIds(userId));
     }
 
     /**
@@ -363,9 +364,13 @@ public class SopServiceImpl implements SopService {
     @Override
     @Transactional
     public void restoreFromRecycleBin(Long userId, Long sopId) {
-        if (sopMapper.restoreDeleted(sopId, userId) == 0) {
-            throw new NotFoundException("回收站中不存在该 SOP");
+        Sop sop = sopMapper.selectDeletedById(sopId);
+        if (sop == null) throw new NotFoundException("回收站中不存在该 SOP");
+        // 创建者或所在组织管理员可恢复
+        if (!userId.equals(sop.getUserId()) && !sopAccessService.canEdit(sop, userId)) {
+            throw new ForbiddenException("无权恢复该 SOP");
         }
+        sopMapper.restoreById(sopId);
     }
 
     /**
@@ -374,8 +379,9 @@ public class SopServiceImpl implements SopService {
     @Override
     @Transactional
     public void purgeFromRecycleBin(Long userId, Long sopId) {
-        Sop sop = sopMapper.selectById(sopId);
-        if (sop != null && !userId.equals(sop.getUserId())) {
+        Sop sop = sopMapper.selectDeletedById(sopId);
+        if (sop == null) throw new NotFoundException("回收站中不存在该 SOP");
+        if (!userId.equals(sop.getUserId()) && !sopAccessService.canEdit(sop, userId)) {
             throw new ForbiddenException("无权删除该 SOP");
         }
         // 清理关联记录（执行记录在软删除时已清理，这里兜底）
@@ -396,9 +402,7 @@ public class SopServiceImpl implements SopService {
         sopIndexingService.unindexSop(sopId);
 
         // 彻底删除（绕过软删除标记）
-        if (sopMapper.purgeDeleted(sopId, userId) == 0) {
-            throw new NotFoundException("回收站中不存在该 SOP");
-        }
+        sopMapper.purgeById(sopId);
     }
 
     @Override

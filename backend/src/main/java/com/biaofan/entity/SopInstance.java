@@ -1,6 +1,7 @@
 package com.biaofan.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
@@ -27,4 +28,12 @@ public class SopInstance {
     private LocalDateTime completedAt;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+
+    // ==== 以下为列表接口填充的展示字段（非持久化，4.1 消除前端 N+1） ====
+    @TableField(exist = false)
+    private String sopTitle;
+    @TableField(exist = false)
+    private String sopCategory;
+    @TableField(exist = false)
+    private Integer stepCount;
 }

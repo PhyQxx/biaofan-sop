@@ -33,6 +33,16 @@ public interface SopAiAssistService {
     String getExecuteGuidance(Long userId, SopAiAssistRequest request);
 
     /**
+     * AI 执行指导流式版（4.5）：在给定 emitter 上推送 delta / done 事件
+     *
+     * @param userId 用户ID
+     * @param request 当前步骤上下文
+     * @param emitter SSE 输出通道
+     */
+    void getExecuteGuidanceStream(Long userId, SopAiAssistRequest request,
+                                  org.springframework.web.servlet.mvc.method.annotation.SseEmitter emitter);
+
+    /**
      * AI 发布审核
      * SOP 发布前进行质量审核
      *

@@ -100,7 +100,7 @@ public class NotificationServiceImpl implements NotificationService {
         n.setContent(content);
         n.setIsRead(0);
         notificationMapper.insert(n);
-        notificationDispatcher.dispatch(userId, title, content);
+        notificationDispatcher.dispatch(userId, null, title, content);
     }
 
     @Override
@@ -117,6 +117,6 @@ public class NotificationServiceImpl implements NotificationService {
         n.setIsRead(0);
         n.setCreatedAt(java.time.LocalDateTime.now());
         notificationMapper.insert(n);
-        notificationDispatcher.dispatch(userId, title, content);
+        notificationDispatcher.dispatch(userId, type, title, content);
     }
 }

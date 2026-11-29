@@ -8,6 +8,8 @@ import com.biaofan.dto.RefreshTokenRequest;
 import com.biaofan.dto.RegisterRequest;
 import com.biaofan.mapper.AuthRefreshTokenMapper;
 import com.biaofan.mapper.UserMapper;
+import com.biaofan.exception.BadRequestException;
+import com.biaofan.exception.NotFoundException;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -19,6 +21,7 @@ import com.biaofan.util.JwtUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -64,7 +67,7 @@ public class UserServiceImpl implements UserService {
         // Check if locked
         String failedCount = redisTemplate.opsForValue().get(key);
         if (failedCount != null && Integer.parseInt(failedCount) >= MAX_FAILED_ATTEMPTS) {
-            throw new RuntimeException("账号已锁定，请15分钟后再试");
+            throw new BadRequestException("账号已锁定，请15分钟后再试");
         }
 
         try {
@@ -73,10 +76,10 @@ public class UserServiceImpl implements UserService {
             );
             // 账号不存在与密码错误使用相同提示，避免被用来枚举手机号
             if (user == null || !passwordEncoder.matches(req.getPassword(), user.getPassword())) {
-                throw new RuntimeException("手机号或密码错误");
+                throw new BadRequestException("手机号或密码错误");
             }
             if ("banned".equals(user.getStatus())) {
-                throw new RuntimeException("账号已被封禁，请联系管理员");
+                throw new BadRequestException("账号已被封禁，请联系管理员");
             }
             // Login success - clear failed attempts
             redisTemplate.delete(key);
@@ -103,7 +106,7 @@ public class UserServiceImpl implements UserService {
         // Check if locked
         String failedCount = redisTemplate.opsForValue().get(key);
         if (failedCount != null && Integer.parseInt(failedCount) >= MAX_FAILED_ATTEMPTS) {
-            throw new RuntimeException("账号已锁定，请15分钟后再试");
+            throw new BadRequestException("账号已锁定，请15分钟后再试");
         }
 
         try {
@@ -112,10 +115,10 @@ public class UserServiceImpl implements UserService {
         );
         // 账号不存在与密码错误使用相同提示，避免被用来枚举手机号
         if (user == null || !passwordEncoder.matches(req.getPassword(), user.getPassword())) {
-            throw new RuntimeException("手机号或密码错误");
+            throw new BadRequestException("手机号或密码错误");
         }
         if ("banned".equals(user.getStatus())) {
-            throw new RuntimeException("账号已被封禁，请联系管理员");
+            throw new BadRequestException("账号已被封禁，请联系管理员");
         }
 
         // Login success - clear failed attempts
@@ -164,13 +167,13 @@ public class UserServiceImpl implements UserService {
         );
 
         if (rt == null) {
-            throw new RuntimeException("无效的刷新令牌");
+            throw new BadCredentialsException("无效的刷新令牌");
         }
 
         // 查询用户
         User user = userMapper.selectById(rt.getUserId());
         if (user == null) {
-            throw new RuntimeException("用户不存在");
+            throw new BadCredentialsException("用户不存在");
         }
 
         // Atomic: consume valid (not expired) token, prevents reuse
@@ -180,7 +183,7 @@ public class UserServiceImpl implements UserService {
                 .ge(AuthRefreshToken::getExpiresAt, LocalDateTime.now())
         );
         if (deleted == 0) {
-            throw new RuntimeException("刷新令牌已过期");
+            throw new BadCredentialsException("刷新令牌已过期");
         }
 
         // 生成新的 access token
@@ -214,7 +217,7 @@ public class UserServiceImpl implements UserService {
             new LambdaQueryWrapper<User>().eq(User::getPhone, req.getPhone())
         );
         if (exist != null) {
-            throw new RuntimeException("手机号已被注册");
+            throw new BadRequestException("手机号已被注册");
         }
         User user = new User();
         user.setUsername(req.getUsername());
@@ -253,8 +256,8 @@ public class UserServiceImpl implements UserService {
     @Override
     public void updateProfile(Long userId, String username) {
         User user = userMapper.selectById(userId);
-        if (user == null) throw new RuntimeException("用户不存在");
-        if (username == null || username.isBlank()) throw new RuntimeException("用户名不能为空");
+        if (user == null) throw new NotFoundException("用户不存在");
+        if (username == null || username.isBlank()) throw new BadRequestException("用户名不能为空");
         user.setUsername(username);
         userMapper.updateById(user);
     }
@@ -268,9 +271,9 @@ public class UserServiceImpl implements UserService {
     @Override
     public void updatePassword(Long userId, String oldPassword, String newPassword) {
         User user = userMapper.selectById(userId);
-        if (user == null) throw new RuntimeException("用户不存在");
-        if (!passwordEncoder.matches(oldPassword, user.getPassword())) throw new RuntimeException("旧密码错误");
-        if (newPassword == null || newPassword.length() < 6) throw new RuntimeException("新密码至少6位");
+        if (user == null) throw new NotFoundException("用户不存在");
+        if (!passwordEncoder.matches(oldPassword, user.getPassword())) throw new BadRequestException("旧密码错误");
+        if (newPassword == null || newPassword.length() < 6) throw new BadRequestException("新密码至少6位");
         user.setPassword(passwordEncoder.encode(newPassword));
         userMapper.updateById(user);
 
@@ -289,13 +292,13 @@ public class UserServiceImpl implements UserService {
         smsCodeService.verify(phone, code);
         User user = getUserByPhone(phone);
         if (user == null) {
-            throw new RuntimeException("用户不存在");
+            throw new NotFoundException("用户不存在");
         }
         if (newPassword == null || newPassword.length() < 6) {
-            throw new RuntimeException("新密码至少6位");
+            throw new BadRequestException("新密码至少6位");
         }
         if ("banned".equals(user.getStatus())) {
-            throw new RuntimeException("账号已被封禁，请联系管理员");
+            throw new BadRequestException("账号已被封禁，请联系管理员");
         }
         user.setPassword(passwordEncoder.encode(newPassword));
         userMapper.updateById(user);
@@ -313,12 +316,12 @@ public class UserServiceImpl implements UserService {
     @Override
     public void updatePhone(Long userId, String phone, String code) {
         User user = userMapper.selectById(userId);
-        if (user == null) throw new RuntimeException("用户不存在");
-        if (phone == null || !phone.matches("^1[3-9]\\d{9}$")) throw new RuntimeException("手机号格式不正确");
+        if (user == null) throw new NotFoundException("用户不存在");
+        if (phone == null || !phone.matches("^1[3-9]\\d{9}$")) throw new BadRequestException("手机号格式不正确");
         // 新手机号不能已被其他账号占用
         Long used = userMapper.selectCount(
                 new LambdaQueryWrapper<User>().eq(User::getPhone, phone).ne(User::getId, userId));
-        if (used != null && used > 0) throw new RuntimeException("该手机号已被其他账号使用");
+        if (used != null && used > 0) throw new BadRequestException("该手机号已被其他账号使用");
         // 验证码校验（校验通过即作废）
         smsCodeService.verify(phone, code);
         user.setPhone(phone);
@@ -333,6 +336,6 @@ public class UserServiceImpl implements UserService {
     @Override
     public void updatePhone(Long userId, String phone) {
         // H-13: 旧的无验证码方法已不安全，重定向到带验证码的方法
-        throw new RuntimeException("修改手机号需要验证码，请使用带验证码的接口");
+        throw new BadRequestException("修改手机号需要验证码，请使用带验证码的接口");
     }
 }

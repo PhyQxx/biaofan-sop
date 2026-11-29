@@ -70,7 +70,9 @@ public class SecurityConfig {
             .csrf(AbstractHttpConfigurer::disable) // JWT in Authorization header — CSRF not applicable for stateless API
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/api/auth/login", "/api/auth/register", "/api/auth/send-code", "/api/auth/reset-password", "/api/auth/refresh", "/api/auth/login-with-refresh", "/api/health").permitAll()
+                // 登录注册类接口全部放行；/api/auth/me 需登录态取当前用户，排在通配前面
+                .requestMatchers("/api/auth/me").authenticated()
+                .requestMatchers("/api/auth/**", "/api/health").permitAll()
                 // SSE 通知流：EventSource 无法携带请求头，token 由控制器自行校验
                 .requestMatchers("/api/notifications/stream").permitAll()
                 // 上传的图片：文件名为随机 UUID，图片标签无法携带请求头，需匿名可读
@@ -112,21 +114,14 @@ public class SecurityConfig {
         List<String> allowedOrigins = new ArrayList<>();
         if (StringUtils.hasText(corsOriginsEnv)) {
             allowedOrigins.addAll(Arrays.asList(corsOriginsEnv.split(",")));
+        } else {
+            log.warn("CORS_ORIGINS 未配置，仅放行本机来源");
         }
 
-        // If empty and in dev profile, allow localhost for development
-        if (allowedOrigins.isEmpty()) {
-            String[] activeProfiles = environment.getActiveProfiles();
-            String springProfile = activeProfiles.length > 0 ? activeProfiles[0] : "";
-            if ("dev".equals(springProfile) || "development".equals(springProfile)) {
-                allowedOrigins.add("http://localhost:*");
-                // Note: Use concrete port in production, wildcard only for dev convenience
-                log.warn("CORS_ORIGINS not set, defaulting to localhost:* for development only");
-            } else {
-                // Production: log error but allow empty (browser will block, which is the safe default)
-                log.error("CORS_ORIGINS not configured for non-dev profile!");
-            }
-        }
+        // 本机开发前端（vite / H5 任意端口）始终放行：认证走 Authorization 头且
+        // allowCredentials=false，localhost 来源不存在跨站携带凭证的风险
+        allowedOrigins.add("http://localhost:*");
+        allowedOrigins.add("http://127.0.0.1:*");
         configuration.setAllowedOriginPatterns(allowedOrigins);
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(Arrays.asList("*"));

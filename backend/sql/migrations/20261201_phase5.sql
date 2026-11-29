@@ -25,3 +25,8 @@ ALTER TABLE sop
 
 -- 存量数据回填：原 category 兼作执行周期，迁移到 period
 UPDATE sop SET period = category WHERE category IN ('daily', 'weekly', 'monthly', 'yearly');
+
+-- 组织停用（4.9）：停用后无法通过邀请码 / 加入申请进入
+ALTER TABLE organization
+    ADD COLUMN status VARCHAR(20) NOT NULL DEFAULT 'active' COMMENT 'active 正常 / disabled 停用' AFTER type,
+    ADD INDEX idx_org_status (status);

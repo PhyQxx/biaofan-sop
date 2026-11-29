@@ -214,6 +214,9 @@ public class OrganizationServiceImpl implements OrganizationService {
         if (org == null) {
             throw new NotFoundException("邀请码无效或组织不存在");
         }
+        if ("disabled".equals(org.getStatus())) {
+            throw new ForbiddenException("该组织已停用，暂不接受加入");
+        }
         if (isMember(userId, org.getId())) {
             throw new RuntimeException("您已经加入该组织");
         }
