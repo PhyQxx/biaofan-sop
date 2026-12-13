@@ -1,28 +1,30 @@
 <template>
   <div class="team-board-page">
     <div class="page-header">
-      <h2 class="page-title">👥 团队看板</h2>
-      <p class="page-desc">组织成员的执行概况与逾期任务（4.1）</p>
+      <div>
+        <h1 class="page-title">团队看板</h1>
+        <p class="page-desc">组织成员的执行概况、按时完成率与逾期任务追踪</p>
+      </div>
     </div>
 
     <div v-if="!currentOrgId" class="card empty-card">
-      <span class="empty-icon">🏢</span>
       <h3>请先切换到组织空间</h3>
-      <p>团队看板是组织功能，需要先在顶部切换到组织空间</p>
+      <p>团队看板属于组织协同功能，请在左侧栏顶部切换至对应组织空间</p>
     </div>
 
     <template v-else>
-      <!-- 成员执行概况 -->
-      <div class="card">
-        <h3 class="section-title">成员执行概况</h3>
-        <div v-if="loading" class="loading-hint">加载中...</div>
+      <div class="card table-card">
+        <div class="card-head">
+          <h3>成员执行力矩阵</h3>
+        </div>
+        <div v-if="loading" class="loading-hint"><el-skeleton :rows="4" animated /></div>
         <div v-else-if="!members.length" class="empty-hint">该组织还没有执行记录</div>
         <table v-else class="data-table">
           <thead>
             <tr>
               <th>成员</th>
               <th>角色</th>
-              <th>总数</th>
+              <th>总任务</th>
               <th>已完成</th>
               <th>进行中</th>
               <th>逾期</th>
@@ -36,22 +38,30 @@
               <td>{{ m.totalCount }}</td>
               <td class="ok">{{ m.completedCount }}</td>
               <td>{{ m.inProgressCount }}</td>
-              <td :class="{ 'bad': m.overdueCount > 0 }">{{ m.overdueCount }}</td>
-              <td>{{ m.completionRate }}%</td>
+              <td :class="{ bad: m.overdueCount > 0 }">{{ m.overdueCount }}</td>
+              <td>
+                <div class="rate-cell">
+                  <div class="rate-bar">
+                    <div class="rate-fill" :style="{ width: m.completionRate + '%' }" :class="{ warn: m.completionRate < 80 }"></div>
+                  </div>
+                  <span>{{ m.completionRate }}%</span>
+                </div>
+              </td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <!-- 逾期任务 -->
-      <div class="card">
-        <h3 class="section-title">逾期任务（{{ overdue.length }}）</h3>
-        <div v-if="!loading && !overdue.length" class="empty-hint">🎉 没有逾期任务</div>
+      <div class="card section-card">
+        <div class="card-head">
+          <h3>逾期任务（{{ overdue.length }}）</h3>
+        </div>
+        <div v-if="!loading && !overdue.length" class="empty-hint">暂无逾期任务，团队执行健康</div>
         <div v-else class="overdue-list">
           <div v-for="task in overdue" :key="task.executionId" class="overdue-item">
             <div class="overdue-info">
               <span class="overdue-title">{{ task.sopTitle }}</span>
-              <span class="overdue-executor">{{ task.executorName }}</span>
+              <span class="overdue-executor">执行人：{{ task.executorName }}</span>
             </div>
             <button class="btn-xs" @click="router.push(`/execution/${task.executionId}`)">查看执行</button>
           </div>
@@ -62,12 +72,8 @@
 </template>
 
 <script setup lang="ts">
-
-
 /**
  * PC 端团队看板（4.1）
- * - 组织成员的执行概况（总数 / 完成 / 进行中 / 逾期 / 完成率）
- * - 逾期任务列表
  */
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -121,43 +127,54 @@ async function loadBoard() {
 }
 
 onMounted(loadBoard)
-
-// 切换组织空间后重新加载
 watch(currentOrgId, loadBoard)
 </script>
 
 <style scoped>
-.team-board-page { max-width: 920px; margin: 0 auto; }
-.page-header { margin-bottom: 20px; }
-.page-title { margin: 0 0 6px; font-size: 26px; font-weight: 700; }
-.page-desc { margin: 0; font-size: 14px; color: var(--color-text-secondary); }
+.team-board-page { display: flex; flex-direction: column; gap: 16px; }
+.page-title { font-size: 22px; font-weight: 700; color: var(--color-text-primary); margin: 0 0 2px; }
+.page-desc { font-size: 13px; color: var(--color-text-secondary); margin: 0; }
 
-.card { background: var(--color-bg-light-elevated); border-radius: var(--radius-lg); padding: 20px 24px; margin-bottom: 16px; }
-.empty-card { text-align: center; padding: 48px; }
-.empty-icon { font-size: 44px; display: block; margin-bottom: 8px; }
-.empty-card h3 { margin: 0 0 4px; }
-.empty-card p { margin: 0; color: var(--color-text-secondary); font-size: 14px; }
-.section-title { margin: 0 0 14px; font-size: 16px; font-weight: 700; }
+.table-card { overflow: hidden; }
+.section-card { padding: 18px 20px; }
+.card-head { padding: 16px 20px 12px; }
+.section-card .card-head { padding: 0 0 12px; }
+.card-head h3 { font-size: 15px; font-weight: 700; margin: 0; }
 
-.loading-hint, .empty-hint { padding: 16px 0; font-size: 13px; color: var(--color-text-muted, #999); }
+.empty-card { padding: 48px; text-align: center; }
+.empty-card h3 { margin: 0 0 6px; font-size: 17px; }
+.empty-card p { margin: 0; color: var(--color-text-secondary); font-size: 13.5px; }
+.loading-hint, .empty-hint { padding: 20px; font-size: 13px; color: var(--color-text-muted); }
 
-.data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.data-table th { text-align: left; padding: 8px 10px; color: var(--color-text-muted, #999); font-weight: 600; border-bottom: 1px solid var(--color-border-light); }
-.data-table td { padding: 10px; border-bottom: 1px solid var(--color-border-light); }
+.data-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.data-table th {
+  text-align: left; padding: 10px 20px; font-size: 12px; font-weight: 600;
+  color: var(--color-text-muted); background: var(--color-bg-surface); border-bottom: 1px solid var(--color-border);
+}
+.data-table td { padding: 12px 20px; border-bottom: 1px solid var(--color-border); }
 .name-cell { font-weight: 600; }
-.ok { color: var(--color-success); }
+.ok { color: var(--color-success); font-weight: 600; }
 .bad { color: var(--color-error); font-weight: 600; }
-.role-tag { padding: 2px 10px; border-radius: 12px; font-size: 12px; background: #EEF1F6; }
-.role-tag.owner { background: #FFF6E0; color: #D48806; }
-.role-tag.admin { background: #E8F3FF; color: #1890FF; }
+
+.role-tag { padding: 2px 9px; border-radius: 99px; font-size: 11.5px; font-weight: 600; background: var(--color-bg-surface); color: var(--color-text-secondary); }
+.role-tag.owner { background: var(--color-warning-subtle); color: var(--color-warning); }
+.role-tag.admin { background: var(--color-primary-subtle); color: var(--color-primary); }
+
+.rate-cell { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.rate-bar { width: 72px; height: 6px; border-radius: 99px; background: var(--color-bg-surface); overflow: hidden; }
+.rate-fill { height: 100%; background: var(--color-success); border-radius: 99px; }
+.rate-fill.warn { background: var(--color-warning); }
 
 .overdue-list { display: flex; flex-direction: column; gap: 8px; }
 .overdue-item {
   display: flex; justify-content: space-between; align-items: center;
-  padding: 10px 14px; border-radius: var(--radius-md);
-  background: #FFF8F7; border-left: 4px solid var(--color-error);
+  padding: 12px 14px; border-radius: var(--radius-md);
+  background: var(--color-error-subtle); border-left: 3px solid var(--color-error);
 }
-.overdue-title { font-size: 14px; font-weight: 600; color: var(--color-text-primary); margin-right: 12px; }
-.overdue-executor { font-size: 13px; color: var(--color-text-secondary); }
-.btn-xs { height: 28px; padding: 0 12px; border: 1px solid var(--color-border-light); border-radius: var(--radius-sm); background: #fff; font-size: 12px; cursor: pointer; }
+.overdue-title { font-size: 13.5px; font-weight: 600; color: var(--color-text-primary); margin-right: 12px; }
+.overdue-executor { font-size: 12.5px; color: var(--color-text-secondary); }
+.btn-xs {
+  height: 28px; padding: 0 12px; border: 1px solid var(--color-border);
+  border-radius: 6px; background: var(--color-bg-elevated); color: var(--color-text-primary); font-size: 12px; font-weight: 500;
+}
 </style>

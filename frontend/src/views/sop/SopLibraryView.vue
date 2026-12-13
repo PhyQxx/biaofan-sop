@@ -1,27 +1,29 @@
 <template>
   <div class="sop-library-page">
     <div class="page-header">
-      <h2 class="page-title">📚 SOP 库</h2>
+      <div>
+        <h1 class="page-title">SOP 标准库</h1>
+        <p class="page-desc">{{ scopeLabel }} · 共 {{ total }} 个 SOP</p>
+      </div>
       <div class="header-actions">
         <label class="import-label">
           <input type="file" accept=".xlsx,.xls" ref="importInput" @change="handleImport" hidden />
           <button class="btn-secondary" :disabled="importing" @click="importInput?.click()">
-            {{ importing ? '导入中...' : '📥 导入 Excel' }}
+            {{ importing ? '导入中...' : '导入 Excel' }}
           </button>
         </label>
-        <button class="btn-secondary" @click="downloadTemplate">📄 下载导入模板</button>
-        <button class="btn-secondary" @click="openRecycleBin">🗑 回收站</button>
-        <button class="btn-primary" @click="router.push('/sop/new')">＋ 新建 SOP</button>
+        <button class="btn-secondary" @click="downloadTemplate">下载模板</button>
+        <button class="btn-secondary" @click="openRecycleBin">回收站</button>
+        <button class="btn-primary" @click="router.push('/sop/new')">+ 新建 SOP</button>
       </div>
     </div>
-    <p class="page-desc">{{ scopeLabel }} · 共 {{ total }} 个 SOP</p>
 
     <!-- 搜索与筛选 -->
     <div class="toolbar">
       <input
         v-model="keyword"
         class="search-input"
-        placeholder="搜索标题或描述..."
+        placeholder="搜索 SOP 标题或描述..."
         @keyup.enter="reload"
       />
       <select v-model="category" class="filter-select" @change="reload">
@@ -40,33 +42,73 @@
         <option value="pending_review">审核中</option>
         <option value="rejected">已驳回</option>
       </select>
+
+      <div class="view-toggle">
+        <button class="toggle-btn" :class="{ active: viewMode === 'table' }" @click="viewMode = 'table'">列表</button>
+        <button class="toggle-btn" :class="{ active: viewMode === 'grid' }" @click="viewMode = 'grid'">卡片</button>
+      </div>
     </div>
 
-    <!-- 列表 -->
-    <div v-if="loading" class="loading-hint">加载中...</div>
-    <div v-else-if="!sops.length" class="empty-state">
-      <span class="empty-icon">📚</span>
-      <h3>没有找到 SOP</h3>
+    <!-- 列表 / 卡片 -->
+    <div v-if="loading" class="card loading-hint">
+      <el-skeleton :rows="5" animated />
+    </div>
+    <div v-else-if="!sops.length" class="card empty-state">
+      <h3>没有找到匹配的 SOP</h3>
       <p>调整搜索条件，或创建 / 导入一个新的 SOP</p>
     </div>
-    <div v-else class="sop-list">
-      <div v-for="sop in sops" :key="sop.id" class="sop-row" @click="router.push(`/sop/${sop.id}/edit`)">
-        <div class="sop-main">
-          <div class="sop-title-row">
-            <span class="sop-title">{{ sop.title }}</span>
-            <span class="status-tag" :class="sop.status">{{ statusLabel(sop.status) }}</span>
-          </div>
-          <p class="sop-desc">{{ sop.description || '暂无描述' }}</p>
-          <div class="sop-meta">
-            <span>{{ sop.category || '-' }}</span>
-            <span v-if="sop.period && sop.period !== 'none'">{{ periodLabel(sop.period) }}</span>
-            <span>v{{ sop.version ?? 1 }}</span>
-            <span>更新于 {{ formatDate(sop.updatedAt) }}</span>
-          </div>
+
+    <!-- 表格视图 -->
+    <div v-else-if="viewMode === 'table'" class="card table-card">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>SOP 名称</th>
+            <th>分类</th>
+            <th>周期</th>
+            <th>版本</th>
+            <th>状态</th>
+            <th>更新时间</th>
+            <th style="text-align:right">操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="sop in sops" :key="sop.id" @click="router.push(`/sop/${sop.id}/edit`)">
+            <td>
+              <div class="sop-title">{{ sop.title }}</div>
+              <div class="sop-desc-sub">{{ sop.description || '暂无描述' }}</div>
+            </td>
+            <td><span class="cat-pill">{{ sop.category || '-' }}</span></td>
+            <td>{{ sop.period && sop.period !== 'none' ? periodLabel(sop.period) : '单次' }}</td>
+            <td><code>v{{ sop.version ?? 1 }}</code></td>
+            <td><span class="status-tag" :class="sop.status">{{ statusLabel(sop.status) }}</span></td>
+            <td class="muted-cell">{{ formatDate(sop.updatedAt) }}</td>
+            <td style="text-align:right" @click.stop>
+              <div class="row-actions">
+                <button class="btn-xs" @click="router.push(`/sop/${sop.id}/versions`)">版本</button>
+                <button class="btn-xs" @click="handleExport(sop)">导出</button>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- 卡片视图 -->
+    <div v-else class="sop-grid">
+      <div v-for="sop in sops" :key="sop.id" class="card sop-card" @click="router.push(`/sop/${sop.id}/edit`)">
+        <div class="card-top">
+          <span class="cat-pill">{{ sop.category || '通用' }}</span>
+          <span class="status-tag" :class="sop.status">{{ statusLabel(sop.status) }}</span>
         </div>
-        <div class="sop-actions" @click.stop>
-          <button class="btn-xs" @click="router.push(`/sop/${sop.id}/versions`)">版本</button>
-          <button class="btn-xs" @click="handleExport(sop)">导出</button>
+        <h3 class="sop-title">{{ sop.title }}</h3>
+        <p class="sop-desc">{{ sop.description || '暂无描述' }}</p>
+        <div class="card-foot">
+          <span class="muted-cell">v{{ sop.version ?? 1 }} · {{ formatDate(sop.updatedAt) }}</span>
+          <div class="row-actions" @click.stop>
+            <button class="btn-xs" @click="router.push(`/sop/${sop.id}/versions`)">版本</button>
+            <button class="btn-xs" @click="handleExport(sop)">导出</button>
+          </div>
         </div>
       </div>
     </div>
@@ -75,8 +117,8 @@
     <div class="dialog-overlay" v-if="showRecycleBin" @click.self="showRecycleBin = false">
       <div class="recycle-dialog">
         <div class="dialog-head">
-          <h3>🗑 回收站</h3>
-          <button class="dialog-close" @click="showRecycleBin = false">×</button>
+          <h3>回收站</h3>
+          <button class="dialog-close" @click="showRecycleBin = false">✕</button>
         </div>
         <div v-if="recycleLoading" class="loading-hint">加载中...</div>
         <div v-else-if="!deletedSops.length" class="empty-hint">回收站为空</div>
@@ -97,21 +139,16 @@
 
     <!-- 分页 -->
     <div class="pager" v-if="total > pageSize">
-      <button class="pager-btn" :disabled="page <= 1" @click="page--; loadSops()">◀ 上一页</button>
+      <button class="pager-btn" :disabled="page <= 1" @click="page--; loadSops()">上一页</button>
       <span>第 {{ page }} 页</span>
-      <button class="pager-btn" :disabled="sops.length < pageSize" @click="page++; loadSops()">下一页 ▶</button>
+      <button class="pager-btn" :disabled="sops.length < pageSize" @click="page++; loadSops()">下一页</button>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-
-
 /**
- * PC 端 SOP 库（4.3）
- * - 搜索（标题/描述）、分类与状态筛选、分页
- * - Excel 导入（生成草稿）与单 SOP 导出
- * - 组织空间下展示该组织的 SOP
+ * PC 端 SOP 库（4.3）- 支持表格/卡片双视图
  */
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -125,7 +162,6 @@ interface SopRow {
   title: string
   description?: string
   category?: string
-  /** 执行周期：none / daily / weekly / monthly / yearly */
   period?: string
   status: string
   version?: number
@@ -138,8 +174,9 @@ const sopStore = useSopStore()
 
 const orgId = computed(() => authStore.currentOrgId)
 const scopeLabel = computed(() =>
-  orgId.value && authStore.currentOrg ? `${authStore.currentOrg.name} 组织空间` : '个人空间')
+  orgId.value && authStore.currentOrg ? `${authStore.currentOrg.name} 组织空间` : '个人私有空间')
 
+const viewMode = ref<'table' | 'grid'>('table')
 const keyword = ref('')
 const category = ref('')
 const status = ref('')
@@ -198,7 +235,7 @@ async function handlePurge(sop: SopRow) {
 }
 
 const PERIOD_LABELS: Record<string, string> = {
-  daily: '每天执行', weekly: '每周执行', monthly: '每月执行', yearly: '每年执行',
+  daily: '每天', weekly: '每周', monthly: '每月', yearly: '每年',
 }
 const periodLabel = (p: string) => PERIOD_LABELS[p] || p
 const STATUS_LABELS: Record<string, string> = {
@@ -238,7 +275,6 @@ async function loadSops() {
   }
 }
 
-/** 单 SOP 导出 Excel */
 async function handleExport(sop: SopRow) {
   try {
     const res = await fetch(`/api/sop/${sop.id}/export`, {
@@ -257,7 +293,6 @@ async function handleExport(sop: SopRow) {
   }
 }
 
-/** 下载导入模板（CSV，列头与 Excel 一致） */
 function downloadTemplate() {
   const csv = '序号,步骤标题,步骤说明,预计时长(分钟),检查项(用;分隔)\n1,示例步骤标题,示例说明,10,检查项A;检查项B\n'
   const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' })
@@ -270,7 +305,6 @@ function downloadTemplate() {
   ElMessage.info('请按模板填写后另存为 .xlsx 再导入（检查项用英文分号分隔）')
 }
 
-/** Excel 导入为草稿 */
 async function handleImport(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
@@ -311,65 +345,106 @@ async function handleImport(event: Event) {
 }
 
 onMounted(loadSops)
-
-// 切换组织空间后重新加载
 watch(orgId, reload)
 </script>
 
 <style scoped>
-.sop-library-page { max-width: 920px; margin: 0 auto; }
-.page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
-.page-title { margin: 0; font-size: 26px; font-weight: 700; }
-.page-desc { margin: 0 0 16px; font-size: 13px; color: var(--color-text-secondary); }
-.header-actions { display: flex; gap: 10px; align-items: center; }
-.btn-primary { height: 34px; padding: 0 16px; background: var(--color-primary); color: #fff; border: none; border-radius: var(--radius-md); font-size: 13px; font-weight: 600; cursor: pointer; }
-.btn-secondary { height: 34px; padding: 0 16px; background: var(--color-bg-light-elevated); color: var(--color-text-light-primary); border: 1.5px solid var(--color-border-light); border-radius: var(--radius-md); font-size: 13px; cursor: pointer; }
-.btn-secondary:disabled { opacity: 0.6; cursor: default; }
+.sop-library-page { display: flex; flex-direction: column; gap: 16px; }
+.page-header { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px; }
+.page-title { font-size: 22px; font-weight: 700; color: var(--color-text-primary); margin: 0 0 2px; }
+.page-desc { font-size: 13px; color: var(--color-text-secondary); margin: 0; }
+.header-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .import-label { display: inline-flex; }
 
-.toolbar { display: flex; gap: 10px; margin-bottom: 14px; }
-.search-input { flex: 1; height: 36px; padding: 0 12px; border: 1.5px solid var(--color-border-light); border-radius: var(--radius-md); font-size: 14px; background: #fff; }
-.filter-select { height: 36px; padding: 0 10px; border: 1.5px solid var(--color-border-light); border-radius: var(--radius-md); font-size: 13px; background: #fff; }
-
-.loading-hint { padding: 32px 0; text-align: center; color: var(--color-text-muted, #999); font-size: 14px; }
-.empty-state { text-align: center; padding: 56px 0; color: var(--color-text-secondary); }
-.empty-icon { font-size: 44px; display: block; margin-bottom: 8px; }
-.empty-state h3 { margin: 0 0 4px; color: var(--color-text-primary); }
-.empty-state p { margin: 0; font-size: 14px; }
-
-.sop-list { display: flex; flex-direction: column; gap: 8px; }
-.sop-row {
-  display: flex; justify-content: space-between; align-items: center; gap: 16px;
-  background: var(--color-bg-light-elevated); border-radius: var(--radius-lg);
-  padding: 14px 18px; cursor: pointer; transition: var(--transition-fast);
-  border: 1px solid transparent;
+.btn-primary {
+  height: 34px; padding: 0 14px; background: var(--color-primary); color: #fff;
+  border: none; border-radius: 8px; font-size: 13px; font-weight: 600;
 }
-.sop-row:hover { border-color: #D0D8FF; }
-.sop-main { flex: 1; min-width: 0; }
-.sop-title-row { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
-.sop-title { font-size: 15px; font-weight: 600; color: var(--color-text-light-primary); }
-.status-tag { padding: 1px 10px; border-radius: 12px; font-size: 12px; white-space: nowrap; }
-.status-tag.published { background: #E8F3FF; color: var(--color-primary); }
-.status-tag.draft { background: #F0F1F5; color: var(--color-text-secondary); }
-.status-tag.pending_review, .status-tag.rejected { background: #FFF6E0; color: #D48806; }
-.sop-desc { margin: 0 0 6px; font-size: 13px; color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sop-meta { display: flex; gap: 14px; font-size: 12px; color: var(--color-text-muted, #999); }
-.sop-actions { display: flex; gap: 6px; flex-shrink: 0; }
-.btn-xs { height: 28px; padding: 0 12px; border: 1px solid var(--color-border-light); border-radius: var(--radius-sm); background: #fff; font-size: 12px; cursor: pointer; }
+.btn-secondary {
+  height: 34px; padding: 0 14px; background: var(--color-bg-elevated); color: var(--color-text-primary);
+  border: 1px solid var(--color-border); border-radius: 8px; font-size: 13px; font-weight: 500;
+}
+.btn-secondary:hover { background: var(--color-bg-hover); }
 
-.pager { display: flex; justify-content: center; align-items: center; gap: 14px; margin-top: 18px; font-size: 13px; color: var(--color-text-secondary); }
-.pager-btn { height: 30px; padding: 0 14px; border: 1px solid var(--color-border-light); border-radius: var(--radius-sm); background: #fff; font-size: 13px; cursor: pointer; }
+.toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.search-input {
+  flex: 1; min-width: 200px; height: 36px; padding: 0 12px;
+  border: 1px solid var(--color-border); border-radius: 8px;
+  font-size: 13.5px; background: var(--color-bg-elevated); color: var(--color-text-primary); outline: none;
+}
+.search-input:focus { border-color: var(--color-primary); }
+.filter-select {
+  height: 36px; padding: 0 10px; border: 1px solid var(--color-border);
+  border-radius: 8px; font-size: 13px; background: var(--color-bg-elevated); color: var(--color-text-primary); outline: none;
+}
+
+.view-toggle {
+  display: inline-flex; padding: 3px; background: var(--color-bg-surface);
+  border: 1px solid var(--color-border); border-radius: 8px; gap: 2px;
+}
+.toggle-btn {
+  padding: 4px 12px; border-radius: 6px; border: none; background: transparent;
+  font-size: 12.5px; font-weight: 600; color: var(--color-text-secondary);
+}
+.toggle-btn.active { background: var(--color-bg-elevated); color: var(--color-text-primary); box-shadow: var(--shadow-xs); }
+
+.table-card { overflow: hidden; }
+.data-table { width: 100%; border-collapse: collapse; }
+.data-table th {
+  text-align: left; padding: 11px 16px; font-size: 12px; font-weight: 600;
+  color: var(--color-text-muted); background: var(--color-bg-surface); border-bottom: 1px solid var(--color-border);
+}
+.data-table td { padding: 13px 16px; border-bottom: 1px solid var(--color-border); font-size: 13.5px; }
+.data-table tbody tr { cursor: pointer; transition: background 0.15s; }
+.data-table tbody tr:hover { background: var(--color-bg-hover); }
+
+.sop-title { font-size: 14px; font-weight: 600; color: var(--color-text-primary); }
+.sop-desc-sub { font-size: 12px; color: var(--color-text-muted); margin-top: 2px; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-pill { font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: 99px; background: var(--color-bg-surface); color: var(--color-text-secondary); }
+.muted-cell { font-size: 12.5px; color: var(--color-text-muted); }
+
+.status-tag { padding: 2px 9px; border-radius: 99px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.status-tag.published { background: var(--color-success-subtle); color: var(--color-success); }
+.status-tag.draft { background: var(--color-bg-surface); color: var(--color-text-secondary); }
+.status-tag.pending_review, .status-tag.rejected { background: var(--color-warning-subtle); color: var(--color-warning); }
+
+.row-actions { display: inline-flex; gap: 6px; }
+.btn-xs {
+  height: 26px; padding: 0 10px; border: 1px solid var(--color-border);
+  border-radius: 6px; background: var(--color-bg-elevated); color: var(--color-text-secondary); font-size: 12px;
+}
+.btn-xs:hover { color: var(--color-text-primary); border-color: var(--color-border-hover); }
+.btn-xs.danger { color: var(--color-error); border-color: var(--color-error-subtle); }
+
+.sop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+.sop-card { padding: 16px; cursor: pointer; display: flex; flex-direction: column; gap: 8px; transition: border-color 0.15s; }
+.sop-card:hover { border-color: var(--color-primary-border); }
+.card-top { display: flex; justify-content: space-between; align-items: center; }
+.sop-desc { font-size: 12.5px; color: var(--color-text-secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.card-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--color-border); display: flex; justify-content: space-between; align-items: center; }
+
+.loading-hint, .empty-state { padding: 48px 24px; text-align: center; color: var(--color-text-secondary); }
+.empty-state h3 { color: var(--color-text-primary); margin-bottom: 4px; }
+.empty-hint { padding: 24px; text-align: center; color: var(--color-text-muted); }
+
+.pager { display: flex; justify-content: center; align-items: center; gap: 14px; margin-top: 8px; font-size: 13px; color: var(--color-text-secondary); }
+.pager-btn {
+  height: 30px; padding: 0 14px; border: 1px solid var(--color-border);
+  border-radius: 6px; background: var(--color-bg-elevated); color: var(--color-text-primary); font-size: 13px;
+}
 .pager-btn:disabled { opacity: 0.5; cursor: default; }
 
-/* 回收站对话框 */
-.dialog-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.4); display: flex; align-items: center; justify-content: center; z-index: 300; }
-.recycle-dialog { width: 560px; max-height: 70vh; overflow-y: auto; background: var(--color-bg-light-elevated); border-radius: var(--radius-lg); padding: 20px 24px; }
-.dialog-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-.dialog-head h3 { margin: 0; font-size: 16px; }
-.dialog-close { background: none; border: none; font-size: 18px; cursor: pointer; color: var(--color-text-muted, #999); }
+.dialog-overlay { position: fixed; inset: 0; background: var(--color-bg-overlay); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; z-index: 300; }
+.recycle-dialog {
+  width: 560px; max-width: 92vw; max-height: 70vh; overflow-y: auto;
+  background: var(--color-bg-elevated); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: 20px 24px;
+}
+.dialog-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+.dialog-head h3 { font-size: 16px; font-weight: 700; }
+.dialog-close { background: none; border: none; font-size: 16px; color: var(--color-text-muted); }
 .recycle-list { display: flex; flex-direction: column; gap: 8px; }
-.recycle-item { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border: 1px solid var(--color-border-light); border-radius: var(--radius-md); }
-.recycle-title { font-size: 14px; font-weight: 600; display: block; }
-.recycle-date { font-size: 12px; color: var(--color-text-muted, #999); }
+.recycle-item { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+.recycle-title { font-size: 13.5px; font-weight: 600; display: block; }
+.recycle-date { font-size: 12px; color: var(--color-text-muted); }
 .recycle-actions { display: flex; gap: 6px; }
 </style>
