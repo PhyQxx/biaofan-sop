@@ -1,56 +1,72 @@
-# 标帆 SOP 系统
+<div align="center">
+  <img src="frontend/public/sail.svg" alt="Biaofan SOP logo" width="88" height="88" />
+  <h1>标帆 SOP · Biaofan SOP</h1>
+  <p><strong>Write procedures, assign the work, and track how each step gets done.</strong></p>
+  <p><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
+  <p>
+    <img src="https://img.shields.io/badge/Web-Vue%203-42B883?logo=vuedotjs&logoColor=white" alt="Vue 3" />
+    <img src="https://img.shields.io/badge/Backend-Spring%20Boot%203-6DB33F?logo=springboot&logoColor=white" alt="Spring Boot 3" />
+    <img src="https://img.shields.io/badge/Java-17-ED8B00" alt="Java 17" />
+    <img src="https://img.shields.io/badge/Mobile-UniApp-249F83" alt="UniApp" />
+    <img src="https://img.shields.io/badge/Data-MySQL%20%2B%20Redis-336791" alt="MySQL and Redis" />
+  </p>
+  <p><a href="docs/FEATURES.md"><strong>Illustrated feature guide (简体中文)</strong></a> · <a href="docs/SETUP.md">Deployment and verification (简体中文)</a></p>
+</div>
 
-标帆 SOP — 企业级标准化操作流程管理系统。通过“个人+组织”双轨制架构，集成 AI 深度辅助与游戏化激励，助力企业实现知识沉淀与高效执行。
+![Biaofan SOP workbench with demo data](docs/screenshots/workspace.png)
 
-## 🌟 核心亮点
+---
 
-- **双轨制隔离空间**: 支持个人私有空间与组织协同空间无缝切换，数据物理隔离，保护个人隐私的同时支持团队协作。
-- **AI 全链路辅助**: 
-    - **智能生成**: 从目标一键生成完整 SOP。
-    - **步骤补全**: 根据上下文自动预测后续操作步骤。
-    - **质量审计**: 自动识别流程漏洞并给出修改建议。
-    - **组织问答**: 基于 RAG 技术，AI 随时解答关于本组织 SOP 的各种疑问。
-- **闭环审核体系**: 组织级 SOP 需经过提审、审批、发布流转，确保流程的权威性与合规性。
-- **极致编辑体验**: 支持步骤拖拽排序、一键克隆、快捷键操作、步骤折叠，轻松驾驭百步长流程。
-- **游戏化成长**: 独立的组织级排行榜、等级体系与勋章墙，让标准化执行充满竞技乐趣。
-- **全平台支持**: 提供 PC Web 管理端与 UniApp 移动执行端。
+## Overview
 
-## 🚀 快速启动
+Biaofan SOP manages standard operating procedures from drafting through execution. Use a personal workspace to write and organize procedures, or switch to an organization to review, publish, assign, and track them with your team. The desktop console handles authoring and administration; the mobile client focuses on receiving and executing work.
 
-### 后端 (Spring Boot 3.2)
+## Highlights
+
+- **Author and maintain procedures.** Build step-by-step instructions, reorder steps, use templates, and review version history as procedures change.
+- **Publish and assign work.** Review organizational procedures before publication, assign them to eligible members, and track scheduled or recurring work.
+- **Record execution evidence.** Check off steps, attach photos or notes when required, raise exceptions, and monitor progress in the team dashboard.
+- **Get help from AI.** Generate drafts, suggest missing steps, review a procedure, or ask questions within an authorized organization. AI functions depend on configured models and retrieval; an AI suggestion is not an approval.
+- **Reuse templates and reward participation.** Browse and save marketplace templates, and track points, levels, badges, and leaderboards where enabled.
+
+## Screenshots & documentation
+
+The [illustrated feature guide](docs/FEATURES.md) covers the main workflows and where to find them. Screenshots show the actual UI with synthetic data, not production organization records. The [setup guide](docs/SETUP.md) covers database prerequisites, environment variables and validation.
+
+## Repository layout
+
+| Directory | Role | Stack |
+| :--- | :--- | :--- |
+| `frontend/` | Desktop workspace and administration | Vue 3, TypeScript, Vite, Element Plus, Pinia |
+| `backend/` | API, procedures, assignments, scheduling and AI | Java 17, Spring Boot 3.2, MyBatis-Plus, MySQL, Redis |
+| `mobile/` | H5, mini-program and app project | UniApp, Vue 3, Pinia |
+| `docs/` | Feature guide, screenshots and setup | Markdown |
+
+## Run from source
+
+Use JDK 17, Maven, MySQL, Redis, and a Node version supported by the desktop Vite package (Node 20.19+ in the 20.x line, or Node 22.12+). Prepare a compatible base schema first: **the checked-in SQL files are upgrades, not a fresh database installer.** Configure database and Redis connection settings and a new `JWT_SECRET` of at least 32 characters; see [Deployment and verification](docs/SETUP.md).
+
+Run each block from the repository root in a separate terminal:
+
 ```bash
 cd backend
 mvn spring-boot:run
-# 默认端口：8013
 ```
 
-### 前端 (Vue 3 + TS)
 ```bash
 cd frontend
 npm install
 npm run dev
-# 默认端口：8011
 ```
 
-## 📊 演示数据与账号
-
-系统已预置丰富的演示场景数据，涵盖餐饮消杀、IT 运维、Git 规范等。
-
-| 角色 | 手机号 | 密码 | 场景建议 |
-|----|------|------|----------|
-| **超级管理员** | `13800138000` | `test123` | 全局系统配置、邮件/AI/徽章管理 |
-| **组织所有者** | `13800138001` | `test123` | 管理“研发中心”、审核下属 SOP、查看内部榜单 |
-| **团队执行员** | `13800138002` | `test123` | 加入组织、执行 SOP 赚取积分、在空间内协作 |
-
-## 📁 项目结构
-
-```
-biaofan/
-├── backend/          # SpringBoot 3.2 后端（Java 17 / MyBatis-Plus）
-├── frontend/         # Vue3 + Vite PC 前端（TS / Element Plus / Draggable）
-├── mobile/           # UniApp 移动执行端（支持 H5 / 小程序 / App）
-└── docker/           # 容器化部署脚本
+```bash
+cd mobile
+npm ci
+npm run dev:h5
 ```
 
----
-© 2026 标帆软件。
+Default ports are **8013** for the API, **8011** for desktop web, and **8080** for the mobile H5 preview. For App and mini-program builds, use the scripts in [mobile/package.json](mobile/package.json) and configure the target platform before publishing.
+
+## Copyright
+
+© 2026 标帆软件.
