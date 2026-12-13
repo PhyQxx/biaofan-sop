@@ -131,6 +131,11 @@ public class GamificationServiceImpl implements GamificationService {
         };
     }
 
+    static int activeStreak(LocalDateTime last, Integer days, LocalDate today) {
+        if (last == null || days == null || last.toLocalDate().isBefore(today.minusDays(1))) return 0;
+        return days;
+    }
+
     private Map<String, Object> buildStats(GamificationUserStats s) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("userId", s.getUserId());
@@ -140,7 +145,7 @@ public class GamificationServiceImpl implements GamificationService {
         m.put("rank", s.getRank());
         m.put("rankName", rankName(s.getRank()));
         m.put("rankIcon", rankIcon(s.getRank()));
-        m.put("streakDays", s.getStreakDays());
+        m.put("streakDays", activeStreak(s.getLastActiveAt(), s.getStreakDays(), LocalDate.now()));
         m.put("lastActiveAt", s.getLastActiveAt());
         
         int next = getExpNeededForNextLevel(s.getLevel());
@@ -616,5 +621,32 @@ public class GamificationServiceImpl implements GamificationService {
             statsMapper.insert(s);
         }
         return s;
+    }
+
+    @Override
+    public Map<String, Object> season(Long userId, Long orgId) {
+        LocalDate today = LocalDate.now();
+        LocalDate first = today.withDayOfMonth(1);
+        LocalDateTime start = first.atStartOfDay();
+        LocalDateTime end = first.plusMonths(1).atStartOfDay();
+        var query = new LambdaQueryWrapper<SopExecution>()
+                .eq(SopExecution::getExecutorId, userId)
+                .eq(SopExecution::getStatus, "completed")
+                .ge(SopExecution::getCompletedAt, today.atStartOfDay())
+                .lt(SopExecution::getCompletedAt, today.plusDays(1).atStartOfDay());
+        if (orgId == null) query.isNull(SopExecution::getOrgId);
+        else query.eq(SopExecution::getOrgId, orgId);
+        long completed = executionMapper.selectCount(query);
+        long earned = scoreHistoryMapper.earned(userId, orgId, start, end);
+        return Map.of("month", java.time.YearMonth.from(today).toString(),
+                "endsOn", first.plusMonths(1).minusDays(1).toString(),
+                "completed", completed, "earned", earned, "title", seasonTitle(earned),
+                "teams", orgId == null ? List.of() : scoreHistoryMapper.teamSeason(orgId, start, end));
+    }
+
+    static String seasonTitle(long earned) {
+        if (earned >= 300) return "领航者";
+        if (earned >= 100) return "远航者";
+        return earned > 0 ? "启航者" : "等待启航";
     }
 }

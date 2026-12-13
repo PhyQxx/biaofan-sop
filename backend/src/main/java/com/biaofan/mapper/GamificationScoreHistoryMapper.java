@@ -34,4 +34,27 @@ public interface GamificationScoreHistoryMapper extends BaseMapper<GamificationS
             "<if test='orgId != null'>AND org_id = #{orgId} </if>" +
             "GROUP BY user_id ORDER BY score DESC LIMIT 20</script>")
     List<Map<String, Object>> sumEarnedByUserSince(@Param("since") LocalDateTime since, @Param("orgId") Long orgId);
+
+    @Select("""
+        SELECT COALESCE(SUM(amount), 0)
+        FROM gamification_score_history
+        WHERE user_id = #{userId} AND org_id <=> #{orgId}
+          AND amount > 0 AND created_at >= #{start} AND created_at < #{end}
+        """)
+    long earned(@Param("userId") Long userId, @Param("orgId") Long orgId,
+                @Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+
+    // 仅比较当前组织与其下级组织。每份流水只归到实际产生积分的组织。
+    @Select("""
+        SELECT o.id AS orgId, o.name AS orgName, COALESCE(SUM(h.amount), 0) AS score
+        FROM organization root_org
+        JOIN organization o ON o.id = root_org.id OR
+          (root_org.path IS NOT NULL AND root_org.path != '' AND o.path LIKE CONCAT(root_org.path, '%'))
+        LEFT JOIN gamification_score_history h ON h.org_id = o.id AND h.amount > 0
+          AND h.created_at >= #{start} AND h.created_at < #{end}
+        WHERE root_org.id = #{orgId} AND o.status = 'active'
+        GROUP BY o.id, o.name ORDER BY score DESC, o.id
+        """)
+    List<Map<String, Object>> teamSeason(@Param("orgId") Long orgId, @Param("start") LocalDateTime start,
+                                        @Param("end") LocalDateTime end);
 }

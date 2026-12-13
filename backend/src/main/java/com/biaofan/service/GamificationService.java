@@ -111,4 +111,7 @@ public interface GamificationService {
      * @param sopId SOP ID
      */
     void onExecutionCompleted(Long userId, Long orgId, Long sopId);
+
+    /** 按自然月统计当前空间的任务与赛季成绩。 */
+    Map<String, Object> season(Long userId, Long orgId);
 }

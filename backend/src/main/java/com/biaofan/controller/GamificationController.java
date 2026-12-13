@@ -182,4 +182,11 @@ public class GamificationController {
             @RequestParam Long orgId) {
         return Result.ok(gamificationService.getTeamLeaderboard(orgId));
     }
+
+    @com.biaofan.constant.annotation.CheckOrg
+    @GetMapping("/season")
+    public Result<Map<String, Object>> season(@AuthenticationPrincipal Long userId,
+            @RequestParam(required = false) Long orgId) {
+        return Result.ok(gamificationService.season(userId, orgId));
+    }
 }

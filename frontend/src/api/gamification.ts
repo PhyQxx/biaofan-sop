@@ -134,7 +134,7 @@ export const gamificationApi = {
 
   // 获取积分排行榜：orgId 为空是个人空间总榜，否则为该组织榜单
   // 周榜 / 月榜统计周期内新获得的积分，总榜为累计积分
-  getLeaderboard: (period: 'week' | 'month' | 'all', orgId?: number | null) =>
+  getLeaderboard: (period: 'day' | 'week' | 'month' | 'all', orgId?: number | null) =>
     request.get<any, ApiResponse<LeaderboardItem[]>>('/gamification/leaderboard', { params: { period, orgId } })
       .then((res) => (res.code === 200 && Array.isArray(res.data) ? res.data : [])),
 
@@ -145,7 +145,10 @@ export const gamificationApi = {
   // 获取积分流水，后端返回数组、不返回总数
   getScoreHistory: (orgId?: number | null, page = 1, size = 20) =>
     request.get<any, ApiResponse<unknown[]>>('/gamification/score/history', { params: { orgId, page, size } })
-      .then((res) => (res.code === 200 && Array.isArray(res.data) ? res.data : []).map(mapHistory)),
+      .then(res => {
+        if (res.code !== 200 || !Array.isArray(res.data)) throw new Error(res.message)
+        return res.data.map(mapHistory)
+      }),
 
   // 兑换商品。后端业务失败（积分不足等）时 HTTP 仍为 200，这里统一转成 success 标记
   redeem: (productId: number, orgId?: number | null) =>
@@ -166,7 +169,10 @@ export const gamificationApi = {
   // 获取商城商品列表
   getStore: (page = 1, size = 20) =>
     request.get<any, ApiResponse<StorePage>>('/gamification/store', { params: { page, size } })
-      .then((res) => (res.code === 200 && res.data?.records ? res.data : { records: [], total: 0 })),
+      .then(res => {
+        if (res.code !== 200 || !Array.isArray(res.data?.records)) throw new Error(res.message)
+        return res.data
+      }),
 
   // 获取成长进度
   getProgress: (orgId?: number | null) =>

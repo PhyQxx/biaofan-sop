@@ -309,4 +309,41 @@ class GamificationServiceImplTest {
         assertThrows(RuntimeException.class, () -> service.redeemProduct(USER, null, PRODUCT_ID));
         verify(statsMapper, never()).deductScoreById(anyLong(), anyInt());
     }
+
+    @Test
+    void seasonThresholds() {
+        assertEquals("等待启航", GamificationServiceImpl.seasonTitle(0));
+        assertEquals("启航者", GamificationServiceImpl.seasonTitle(1));
+        assertEquals("启航者", GamificationServiceImpl.seasonTitle(99));
+        assertEquals("远航者", GamificationServiceImpl.seasonTitle(100));
+        assertEquals("领航者", GamificationServiceImpl.seasonTitle(300));
+    }
+
+    @Test
+    void personalSeasonDoesNotLoadTeams() {
+        when(executionMapper.selectCount(any())).thenReturn(3L);
+        var result = service.season(USER, null);
+        assertEquals(3L, result.get("completed"));
+        assertEquals(List.of(), result.get("teams"));
+        verify(scoreHistoryMapper, never()).teamSeason(any(), any(), any());
+    }
+
+    @Test
+    void orgSeasonUsesTheSameMonthForTeamsAndUser() {
+        var first = LocalDate.now().withDayOfMonth(1).atStartOfDay();
+        var end = first.plusMonths(1);
+        when(scoreHistoryMapper.earned(USER, 8L, first, end)).thenReturn(120L);
+        var result = service.season(USER, 8L);
+        assertEquals("远航者", result.get("title"));
+        verify(scoreHistoryMapper).teamSeason(8L, first, end);
+    }
+
+    @Test
+    void activeStreakExpiresAfterMissedDay() {
+        LocalDate today = LocalDate.of(2026, 12, 13);
+        assertEquals(0, GamificationServiceImpl.activeStreak(null, null, today));
+        assertEquals(0, GamificationServiceImpl.activeStreak(today.minusDays(2).atTime(23, 59), 7, today));
+        assertEquals(7, GamificationServiceImpl.activeStreak(today.minusDays(1).atStartOfDay(), 7, today));
+        assertEquals(8, GamificationServiceImpl.activeStreak(today.atStartOfDay(), 8, today));
+    }
 }
