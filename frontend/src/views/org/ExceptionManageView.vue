@@ -1,13 +1,13 @@
 <template>
   <div class="exception-page">
     <div class="page-header">
-      <h2 class="page-title">🛠 异常处理</h2>
-      <p class="page-desc">需要你处理的执行异常：你创建的 SOP 或你管理的组织内的异常</p>
+      <h2 class="page-title">异常处理</h2>
+      <p class="page-desc">处理你创建的流程和所管理组织的执行异常。</p>
     </div>
 
     <div class="filter-tabs">
       <button class="filter-tab" :class="{ active: filter === 'pending' }" @click="switchFilter('pending')">
-        待处理 ({{ pendingCount }})
+        待处理 · {{ pendingCount }}
       </button>
       <button class="filter-tab" :class="{ active: filter === 'resolved' }" @click="switchFilter('resolved')">
         已处理

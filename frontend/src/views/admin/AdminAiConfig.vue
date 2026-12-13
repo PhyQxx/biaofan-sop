@@ -1,7 +1,8 @@
 <template>
   <div class="page-header">
-    <h2 class="page-title">🤖 AI 模型配置</h2>
+    <h2 class="page-title">AI 模型配置</h2>
     <div class="header-actions">
+      <el-switch v-model="enabledOnly" active-text="只看已启用" />
       <button class="btn-secondary" :disabled="reindexing" @click="handleReindex" title="更换向量模型或知识库检索异常时执行">
         {{ reindexing ? '提交中...' : '🔄 重建知识库索引' }}
       </button>
@@ -13,7 +14,7 @@
   <div class="section-title">全局配置（所有用户默认使用）</div>
   <div class="card">
     <div v-if="globalLoading" class="loading-state">加载中...</div>
-    <div v-else-if="globalConfigs.length === 0" class="empty-state">暂无全局配置，点击上方按钮新增</div>
+    <div v-else-if="!globalConfigs.some(c => !enabledOnly || c.enabled)" class="empty-state">暂无全局配置，点击上方按钮新增</div>
     <table v-else class="data-table">
       <thead>
         <tr>
@@ -29,7 +30,7 @@
         </tr>
       </thead>
       <tbody>
-        <tr v-for="cfg in globalConfigs" :key="cfg.id">
+        <tr v-for="cfg in globalConfigs.filter(c => !enabledOnly || c.enabled)" :key="cfg.id">
           <td><span class="model-type-tag">{{ modelTypeLabel(cfg.modelType) }}</span></td>
           <td class="name-cell">{{ cfg.modelName || '-' }}</td>
           <td class="name-cell">{{ cfg.embeddingModelName || '默认' }}</td>
@@ -57,7 +58,7 @@
   <div class="section-title" style="margin-top: 32px;">用户级配置（覆盖全局）</div>
   <div class="card">
     <div v-if="userLoading" class="loading-state">加载中...</div>
-    <div v-else-if="userConfigs.length === 0" class="empty-state">暂无用户配置</div>
+    <div v-else-if="!userConfigs.some(c => !enabledOnly || c.enabled)" class="empty-state">暂无用户配置</div>
     <table v-else class="data-table">
       <thead>
         <tr>
@@ -70,7 +71,7 @@
         </tr>
       </thead>
       <tbody>
-        <tr v-for="cfg in userConfigs" :key="cfg.id">
+        <tr v-for="cfg in userConfigs.filter(c => !enabledOnly || c.enabled)" :key="cfg.id">
           <td><code>{{ cfg.userId }}</code></td>
           <td><span class="model-type-tag">{{ modelTypeLabel(cfg.modelType) }}</span></td>
           <td class="name-cell">{{ cfg.modelName || '-' }}</td>
@@ -156,6 +157,7 @@ import {
   reindexKnowledgeBase, type AiModelConfig
 } from '@/api/admin'
 
+const enabledOnly = ref(false)
 const globalConfigs = ref<AiModelConfig[]>([])
 const userConfigs = ref<AiModelConfig[]>([])
 const globalLoading = ref(false)
@@ -183,7 +185,7 @@ async function loadGlobal() {
   try {
     const res = await getGlobalAiConfigs()
     if (res.code === 200) {
-      globalConfigs.value = res.data.list
+      globalConfigs.value = res.data.list ?? []
     }
   } finally {
     globalLoading.value = false
@@ -195,7 +197,7 @@ async function loadUser() {
   try {
     const res = await getUserAiConfigs()
     if (res.code === 200) {
-      userConfigs.value = res.data.list
+      userConfigs.value = res.data.list ?? []
     }
   } finally {
     userLoading.value = false

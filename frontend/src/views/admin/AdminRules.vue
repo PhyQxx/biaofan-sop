@@ -1,6 +1,7 @@
 <template>
   <div class="page-header">
-    <h2 class="page-title">📈 成长规则配置</h2>
+    <h2 class="page-title">成长规则配置</h2>
+    <input v-model="query" type="search" class="search-input" aria-label="筛选列表" placeholder="输入名称或关键字筛选" />
     <button class="btn-primary" @click="handleSaveAll" :disabled="saving">
       {{ saving ? '保存中...' : '💾 保存全部' }}
     </button>
@@ -14,7 +15,8 @@
         <p class="section-desc">管理系统中所有的成长与奖励规则</p>
       </div>
       <div class="card">
-        <table class="data-table">
+        <div v-if="!filteredRows.length" class="empty-state">没有匹配的记录</div>
+      <table v-else class="data-table">
           <thead>
             <tr>
               <th>规则类型</th>
@@ -25,7 +27,7 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-for="rule in rules" :key="rule.id">
+            <tr v-for="rule in filteredRows" :key="rule.id">
               <td><span class="type-tag">{{ rule.ruleType }}</span></td>
               <td class="key-cell"><code>{{ rule.ruleKey }}</code></td>
               <td>
@@ -46,13 +48,18 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getGrowthRules, updateGrowthRules, type GrowthRule } from '@/api/admin'
 
 const loading = ref(false)
 const saving = ref(false)
 const rules = ref<GrowthRule[]>([])
+const query = ref('')
+const filteredRows = computed(() => rules.value.filter(row =>
+  [row.ruleKey, row.ruleType, row.comment].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())
+))
+
 
 const loadData = async () => {
   loading.value = true

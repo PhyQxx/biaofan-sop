@@ -1,0 +1,135 @@
+/* Shared surface, type and control hierarchy. Opaque content inside translucent navigation. */
+:root {
+  --frost: rgba(255,255,255,.64);
+  --rim: rgba(255,255,255,.94);
+  --paper: rgba(255,255,255,.93);
+  --canvas: radial-gradient(ellipse at 3% 16%,#c7e4ff,transparent 48%),
+    radial-gradient(ellipse at 100% 6%,#d8d7ff,transparent 47%),linear-gradient(165deg,#f2f6ff,#edf5ff 58%,#dcecf8);
+  --el-color-primary:var(--color-primary);
+  --el-border-radius-base:12px;
+  --el-border-radius-round:32px;
+  --color-text-secondary:#4d607a;
+  --radius-lg:21px;
+  --radius-xl:24px;
+}
+:root.dark-mode {
+  --canvas:radial-gradient(ellipse at 10% 10%,#183454,transparent 54%),linear-gradient(150deg,#131c36,#101827);
+  --paper:rgba(21,33,54,.96);
+  --rim:#ffffff1f;
+  --frost:rgba(22,35,57,.8);
+  --color-primary:#81baff;
+  --color-text-muted:#98acc7;
+  --color-text-secondary:#bac8dc;
+  --el-text-color-secondary:#bac8dc;
+  --el-bg-color-overlay:#16243a;
+  --el-fill-color-light:#203451;
+  --el-border-color-light:#31435e;
+}
+body {min-height:100vh;background:var(--canvas) fixed}
+button,a,input,select,textarea {touch-action:manipulation}
+button:disabled {cursor:not-allowed;opacity:.6}
+:focus-visible {outline:3px solid #3994ff;outline-offset:3px}
+.el-dialog {border-radius:22px}
+#app .page-header {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:4px 0 24px;padding:0;border:0}
+#app .page-header:has(>.page-desc) {display:block}
+#app .page-header :is(h1,.page-title),#app .page-header>h2 {color:var(--color-text-primary);font-size:clamp(24px,2.4vw,32px);font-weight:700;letter-spacing:-.7px;line-height:1.35;margin:0}
+#app .page-header :is(.page-desc,.subtitle) {color:var(--color-text-secondary);font-size:14px;margin-top:6px}
+#app :is(.card,.notif-card,.version-card,.sop-info-card,.step-detail-card,.action-card,.template-card,.featured-card,.fav-card,.exception-card,.chart-card,.kpi-card,.sop-stat-card,.overall-card,.settings-card,.audit-card,.editor-outline,.profile-overview,.rank-card,.step-card,.section) {
+  background:var(--paper);border:1px solid var(--rim);border-radius:var(--radius-lg);
+  box-shadow:0 8px 25px #2644690b,0 2px 5px #123e6c06;
+}
+#app :is(.entry,.form-group,.card,.section,.page-body,.card-info,.sop-info,.step-detail-card,.exec-main-content) {min-width:0}
+#app :is(.header-actions,.item-actions,.topbar-right,.page-header .header-right,.toolbar,.filter-tabs,.page-tabs,.tab-nav,.member-actions,.action-row,.notif-toolbar,.lb-toolbar,.item-header,.card-foot,.info-header,.info-actions) {flex-wrap:wrap;gap:10px}
+#app :is(.btn-primary,.btn-secondary,.btn-submit,.btn-publish,.btn-use,.btn-next-step,.btn-confirm,.btn-danger,.btn-compare,.btn-use-card,.search-btn,.btn-read-all) {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;font:600 14px/1.45 var(--font-family);min-height:40px;padding:9px 18px;border-radius:28px;transition:filter .15s,box-shadow .15s
+}
+#app :is(.btn-primary,.btn-submit,.btn-publish,.btn-use,.btn-next-step,.btn-confirm,.btn-use-card,.search-btn) {
+  background:linear-gradient(#1683fd,#0063d6);color:white;border:0;box-shadow:inset 0 1px #ffffff66,0 4px 10px #005dd71c
+}
+#app :is(.btn-primary,.btn-submit,.btn-publish,.btn-use,.btn-next-step,.btn-confirm,.search-btn):not(:disabled):hover {filter:brightness(.94)}
+#app :is(.btn-secondary,.btn-read-all,.btn-compare,.btn-versions,.btn-action) {background:var(--color-primary-light);color:var(--color-primary);border:0;border-radius:28px}
+#app :is(.btn-secondary,.btn-action):hover {box-shadow:inset 0 0 0 1px var(--color-primary-border)}
+#app :is(.form-input,.test-input,.form-select,.search-input,.filter-select,.meta-select,.desc-input,.form-textarea,.sort-select) {
+  min-height:40px;background:var(--color-bg-base);border:1px solid var(--color-border);border-radius:12px;color:var(--color-text-primary);font-size:14px;max-width:100%
+}
+#app :is(.search-input,.form-input,.desc-input,.form-textarea):focus {border-color:var(--color-primary);box-shadow:0 0 0 3px var(--color-primary-subtle)}
+#app .page-container :is(.page-tabs,.tab-nav,.filter-tabs,.view-toggle,.lb-tabs,.category-tabs,.admin-tabs) {
+  display:flex;gap:4px;align-items:center;padding:5px;background:var(--frost);border-radius:23px;border:1px solid var(--rim);width:fit-content;max-width:100%;flex-wrap:wrap
+}
+#app .page-container :is(.page-tabs,.tab-nav,.filter-tabs,.view-toggle,.lb-tabs,.category-tabs,.admin-tabs) button {
+  border:0;background:none;color:var(--color-text-secondary);font-weight:550;padding:8px 14px;border-radius:20px;line-height:20px
+}
+#app .page-container :is(.page-tabs,.tab-nav,.filter-tabs,.view-toggle,.lb-tabs,.category-tabs,.admin-tabs) button:is(.active,:hover) {
+  color:var(--color-primary);background:var(--color-bg-elevated);box-shadow:0 2px 7px #11254a14
+}
+#app .page-container .page-body {max-width:100%;padding:0;margin:0}
+#app :is(.empty-state,.empty-hint,.loading-state,.loading-hint) {padding:42px 20px;color:var(--color-text-secondary);text-align:center}
+#app .page-container>.empty-state {border-radius:22px;background:var(--paper)}
+#app :is(.dialog,.modal-card,.recycle-dialog,.forgot-dialog) {border-radius:22px;background:var(--color-bg-elevated);max-height:88vh;max-width:94vw;overflow:auto}
+#app :is(.dialog-overlay,.modal-overlay) {backdrop-filter:blur(6px)}
+#app .card:has(.data-table),#app .table-card {overflow:auto}
+#app .data-table {border-collapse:collapse;width:100%;min-width:660px;font-size:14px}
+#app .data-table :is(td,th) {padding:14px 16px;vertical-align:middle;border:0;border-bottom:1px solid var(--color-border);color:var(--color-text-primary)}
+#app .data-table th {background:var(--color-bg-base);color:var(--color-text-secondary);font-weight:550;font-size:13px;white-space:nowrap}
+#app .data-table tr:hover td {background:var(--color-primary-subtle)}
+#app .data-table tr:last-child td {border-bottom:0}
+#app .data-table :is(.action-btns,.row-actions) {display:flex;align-items:center;gap:8px;white-space:nowrap}
+#app .console .admin-page {padding:0;max-width:none}
+#app .console .page-header {margin-bottom:18px}
+#app .console .page-title {font-size:26px}
+#app .console .card {border-radius:17px}
+#app .console .data-table :is(td,th) {padding:12px 15px;font-size:13px}
+#app .console :is(.btn-primary,.btn-secondary,.form-input,.filter-select,.search-input) {min-height:35px;padding:7px 14px;font-size:13px}
+#app .console .toolbar {align-items:center}
+#app .console :is(.btn-text,.btn-xs) {min-height:30px;border-radius:9px;padding:4px 8px}
+#app .console .btn-text:hover {background:var(--color-primary-subtle)}
+#app .console .audit-card {padding:17px}
+#app .console .config-section {margin-top:18px}
+#app :is(.version-topbar,.editor-topbar) {background:var(--frost);backdrop-filter:blur(20px);border:1px solid var(--rim);border-radius:19px;padding:12px 16px;gap:12px;flex-wrap:wrap;z-index:9}
+#app .editor-body {padding-inline:0}
+#app .editor-outline {align-self:start}
+#app .editor-topbar .title-input {min-width:120px;max-width:65vw}
+#app .version-list {margin-top:16px}
+#app .execution-do-page,#app .exec-main-content {background:transparent}
+#app :is(.exec-header,.exec-sidebar,.exec-ai-panel,.execution-do-page .step-actions) {background:var(--frost);backdrop-filter:blur(22px);border-color:var(--rim)}
+#app .exec-header {z-index:5}
+#app .exec-sidebar .nav-item.active {background:var(--color-bg-elevated);color:var(--color-primary);border-radius:16px}
+#app .execution-do-page .btn-next-step {min-height:48px;padding-inline:30px}
+#app .execution-do-page .action-row {display:flex;justify-content:center}
+#app .notif-toolbar {margin-bottom:20px}
+#app .notif-card.unread {box-shadow:inset 4px 0 var(--color-primary)}
+#app .profile-page .page-header {align-items:center}
+#app .template-card .card-cover,#app .fav-card .card-cover,#app .featured-cover,#app .cover-wrapper {background:var(--color-primary-light) url('/waves.svg') center/cover}
+#app .cover-placeholder {background:transparent}
+#app .page-container .search-bar {margin-block:18px}
+#app :is(.login-page,.register-page) {background:transparent;min-height:100dvh}
+#app .register-page::before,#app .register-page::after {display:none}
+#app :is(.auth-shell,.auth-card) {border-radius:28px;border:1px solid var(--rim);background:var(--paper);box-shadow:0 20px 65px #154b9124}
+#app .auth-brand-panel {background:var(--color-primary-light) url('/waves.svg') center bottom/100% 55% no-repeat}
+#app .auth-brand-panel :is(h1,p,.brand-top) {color:var(--color-text-primary)}
+#app .auth-brand-panel .brand-copy {margin-bottom:120px}
+#app .auth-shell .brand-footer {color:white}
+#app .auth-logo img {margin:0 auto 14px}
+@media(max-width:820px) {
+  #app :is(.manage-grid,.org-actions-row,.charts-row,.console .form-grid,.top3-section,.kpi-row) {display:grid;grid-template-columns:minmax(0,1fr)}
+  #app .page-header {align-items:start;margin-bottom:16px}
+  #app :is(.search-input,.filter-select) {min-width:0;width:100%}
+  #app :is(.audit-card,.card-left,.version-topbar,.version-card,.editor-topbar,.editor-topbar .topbar-left,.notif-header,.exec-header) {flex-wrap:wrap;gap:10px;height:auto}
+  #app .editor-topbar .topbar-left {min-width:0}
+  #app .exec-sidebar {display:none}
+  #app .exec-ai-panel {position:absolute;right:0;top:88px;bottom:0;max-width:100%;background:var(--color-bg-elevated);z-index:7}
+  #app .execution-do-page .content-scroll-container {padding:12px}
+  #app .execution-do-page .step-detail-card {padding:18px}
+  #app .toolbar {flex-wrap:wrap}
+  #app .workspace .actions {flex-wrap:wrap}
+}
+@media(prefers-reduced-motion:reduce) {*,*::after,*::before {transition:none!important;animation-duration:.01ms!important}}
+@media(prefers-reduced-transparency:reduce) {:root,.dark-mode {--frost:var(--color-bg-elevated);--paper:var(--color-bg-elevated)}}
+
+
+#app .console .admin-tabs {margin-bottom:18px}
+#app .console .header-controls {display:flex;gap:12px}
+#app .console .header-actions {align-items:center}
+#app .console .page-title small {font-size:14px;font-weight:500;color:var(--color-text-secondary)}
+#app .console .page-header .search-input {width:230px}
+#app .console .form-grid :is(input:not(.el-input__inner),select) {border-radius:12px;min-height:39px;background:var(--color-bg-base);color:var(--color-text-primary)}

@@ -12,7 +12,7 @@
             <RankBadge :rank="rank" size="sm" />
             <span>Lv.{{ level }} {{ rankName }}</span>
           </div>
-          <div class="level-streak" v-if="streakDays > 0">🔥 连续 {{ streakDays }} 天</div>
+          <div class="level-streak" v-if="streakDays > 0">连续签到 {{ streakDays }} 天</div>
         </div>
       </div>
       <div class="level-stats-right">
@@ -31,7 +31,7 @@
       <div class="exp-labels">
         <span>Lv.{{ level }}</span>
         <span class="exp-hint" v-if="exp < expToNext">
-          距离下一级还需 {{ expToNext - exp }} EXP 💡
+          距离下一级还需 {{ expToNext - exp }} EXP
         </span>
         <span>Lv.{{ level + 1 }}</span>
       </div>
@@ -41,7 +41,7 @@
       <div class="exp-numbers">{{ exp }} / {{ expToNext }} EXP</div>
     </div>
 
-    <RankDiagram :currentRank="rank" :currentExp="exp" :expToNext="expToNext" />
+    <RankDiagram :currentRank="rank" />
   </div>
 </template>
 
@@ -69,15 +69,12 @@ defineProps<{
 </script>
 
 <style scoped>
-.level-progress {}
+.level-progress {background:var(--paper);border:1px solid var(--rim);border-radius:var(--radius-lg);padding:20px}
 .level-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: var(--color-bg-elevated);
-  border-radius: 14px;
-  padding: 18px 20px;
-  border: 1px solid var(--color-border);
+  flex-wrap:wrap;gap:12px;
   margin-bottom: var(--space-xl);
 }
 .level-info-left { display: flex; align-items: center; gap: 14px; }
@@ -113,7 +110,7 @@ defineProps<{
   0%, 100% { box-shadow: 0 0 14px rgba(255, 107, 53, 0.5); }
   50% { box-shadow: 0 0 22px rgba(255, 140, 66, 0.7); }
 }
-.level-text {}
+.level-text {min-width:0;overflow-wrap:anywhere}
 .level-name {
   font-size: 18px;
   font-weight: 700;
@@ -129,7 +126,7 @@ defineProps<{
   font-weight: 600;
   margin-bottom: 2px;
 }
-.level-streak { font-size: var(--font-size-sm); color: #ffa500; }
+.level-streak { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
 .level-stats-right { display: flex; gap: 10px; }
 .stat-pill {
   background: rgba(91, 127, 255, 0.1);

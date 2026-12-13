@@ -1,7 +1,7 @@
 <template>
   <div class="dispatch-page">
     <div class="page-header">
-      <h2 class="page-title">📤 派发管理</h2>
+      <h2 class="page-title">派发管理</h2>
       <p class="page-desc">把组织内已发布的 SOP 指派给成员执行，可设置截止时间</p>
     </div>
 
@@ -33,9 +33,11 @@
           <label>执行人（可多选，已选 {{ form.assigneeIds.length }} 人）</label>
           <div v-if="loadingMembers" class="loading-hint">加载中...</div>
           <div v-else-if="!assignableMembers.length" class="loading-hint">组织内暂无其他成员</div>
-          <div v-else class="member-grid">
+          <div v-else>
+            <el-input v-model="memberQuery" clearable placeholder="搜索执行人" />
+            <div class="member-grid">
             <label
-              v-for="m in assignableMembers"
+              v-for="m in assignableMembers.filter(person => person.username.includes(memberQuery.trim()))"
               :key="m.userId"
               class="member-check"
               :class="{ checked: form.assigneeIds.includes(m.userId) }"
@@ -49,6 +51,7 @@
               <span class="member-name">{{ m.username }}</span>
               <span class="member-role">{{ roleLabel(m.role) }}</span>
             </label>
+          </div>
           </div>
         </div>
 
@@ -140,6 +143,7 @@ const form = ref({
 })
 
 // 排除自己：给自己派发没有意义
+const memberQuery = ref('')
 const assignableMembers = computed(() =>
   members.value.filter(m => m.userId !== myUserId.value))
 

@@ -1,6 +1,7 @@
 <template>
   <div class="page-header">
-    <h2 class="page-title">🏅 徽章管理</h2>
+    <h2 class="page-title">徽章管理</h2>
+    <input v-model="query" type="search" class="search-input" aria-label="筛选列表" placeholder="输入名称或关键字筛选" />
     <button class="btn-primary" @click="openForm()">+ 新增徽章</button>
   </div>
 
@@ -8,7 +9,8 @@
   <div class="card">
     <div v-if="loading" class="loading-state">加载中...</div>
     <div v-else-if="badges.length === 0" class="empty-state">暂无徽章，点击上方按钮新增</div>
-    <table v-else class="data-table">
+    <div v-else-if="!filteredRows.length" class="empty-state">没有匹配的记录</div>
+      <table v-else class="data-table">
       <thead>
         <tr>
           <th>图标</th>
@@ -22,7 +24,7 @@
         </tr>
       </thead>
       <tbody>
-        <tr v-for="badge in badges" :key="badge.id">
+        <tr v-for="badge in filteredRows" :key="badge.id">
           <td><span class="badge-icon">{{ badge.icon }}</span></td>
           <td class="name-cell">{{ badge.name }}</td>
           <td><code class="badge-id">{{ badge.badgeKey }}</code></td>
@@ -106,11 +108,16 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
+import { computed, ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getBadgeList, createBadge, updateBadge, deleteBadge, type Badge } from '@/api/admin'
 
 const badges = ref<Badge[]>([])
+const query = ref('')
+const filteredRows = computed(() => badges.value.filter(row =>
+  [row.name, row.badgeKey].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())
+))
+
 const loading = ref(false)
 const saving = ref(false)
 const formVisible = ref(false)

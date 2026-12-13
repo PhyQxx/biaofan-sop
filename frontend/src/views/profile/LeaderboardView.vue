@@ -1,7 +1,7 @@
 <template>
   <div class="leaderboard-page">
     <div class="page-header">
-      <h1>📊 积分排行榜</h1>
+      <h1>积分排行榜</h1>
       <div class="lb-range">{{ periodLabel }} · {{ scopeLabel }}</div>
     </div>
 
@@ -18,6 +18,7 @@
           {{ p.label }}
         </button>
       </div>
+      <router-link v-if="currentOrg" to="/profile?tab=growth" class="btn-secondary">团队竞赛 ›</router-link>
       <!-- 空间切换：个人空间 / 当前组织 -->
       <div class="lb-tabs" v-if="currentOrg">
         <button
@@ -63,7 +64,7 @@
 
       <!-- My Rank -->
       <div class="my-rank-section" v-if="myItem">
-        <div class="my-rank-label">📍 我的排名</div>
+        <div class="my-rank-label">我的排名</div>
         <div class="my-rank-card">
           <div class="my-rank-info">
             <span class="my-rank-num">第 {{ myItem.rank }} 名</span>
@@ -98,14 +99,15 @@ import LeaderboardTop3 from '@/components/gamification/LeaderboardTop3.vue'
 import LeaderboardCard from '@/components/gamification/LeaderboardCard.vue'
 
 type Scope = 'personal' | 'org'
-type Period = 'week' | 'month' | 'all'
+type Period = 'day' | 'week' | 'month' | 'all'
 
 const periods: { key: Period; label: string }[] = [
+  { key: 'day', label: '日榜' },
   { key: 'week', label: '周榜' },
-  { key: 'month', label: '月榜' },
+  { key: 'month', label: '月榜 · 本赛季' },
   { key: 'all', label: '总榜' },
 ]
-const PERIOD_LABELS: Record<Period, string> = { week: '本周', month: '本月', all: '累计' }
+const PERIOD_LABELS: Record<Period, string> = { week: '本周', day: '今日', month: '本月', all: '累计' }
 
 const authStore = useAuthStore()
 const period = ref<Period>('week')
@@ -133,16 +135,21 @@ function switchPeriod(target: Period) {
   loadLeaderboard()
 }
 
+let requestId = 0
 async function loadLeaderboard() {
+  const id = ++requestId
   loading.value = true
   try {
     const list = await gamificationApi.getLeaderboard(period.value, orgId.value)
+    if (id !== requestId) return
     const myUserId = authStore.userInfo?.id
     items.value = list.map(item => ({ ...item, isMe: item.userId === myUserId }))
   } catch {
+    if (id !== requestId) return
+    items.value = []
     ElMessage.error('加载排行榜失败')
   } finally {
-    loading.value = false
+    if (id === requestId) loading.value = false
   }
 }
 
@@ -183,7 +190,7 @@ watch(() => authStore.currentOrgId, (org) => {
 @keyframes spin { to { transform: rotate(360deg); } }
 .lb-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: var(--space-2xl); flex-wrap: wrap; }
 .lb-toolbar .lb-tabs { margin-bottom: 0; }
-.top3-section { margin-bottom: var(--space-lg); }
+.top3-section { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:16px; margin-bottom: var(--space-lg); }
 .lb-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: var(--space-xl); }
 .my-rank-section { margin-top: var(--space-xl); }
 .my-rank-label { font-size: var(--font-size-sm); color: var(--color-text-secondary); margin-bottom: 8px; font-weight: 600; }
@@ -202,7 +209,7 @@ watch(() => authStore.currentOrgId, (org) => {
 .my-rank-info { display: flex; align-items: center; gap: 14px; margin-bottom: 4px; }
 .my-rank-num { font-size: var(--font-size-3xl); font-weight: 800; color: var(--color-primary); font-family: 'DIN Alternate', monospace; }
 .my-rank-count { font-size: var(--font-size-base); color: var(--color-text-secondary); }
-.my-rank-percent { font-size: var(--font-size-sm); color: #4ade80; font-weight: 600; }
+.my-rank-percent { font-size: var(--font-size-sm); color: var(--color-primary); font-weight: 600; }
 .empty-state { text-align: center; padding: 48px; color: var(--color-text-secondary); }
 .empty-state span { font-size: 40px; display: block; margin-bottom: 8px; }
 .empty-state p { font-size: var(--font-size-base); }

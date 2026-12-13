@@ -1,6 +1,7 @@
 <template>
   <div class="page-header">
-    <h2 class="page-title">🎁 商品管理</h2>
+    <h2 class="page-title">商品管理</h2>
+    <input v-model="query" type="search" class="search-input" aria-label="筛选列表" placeholder="输入名称或关键字筛选" />
     <button class="btn-primary" @click="openForm()">+ 新增商品</button>
   </div>
 
@@ -8,7 +9,8 @@
   <div class="card">
     <div v-if="loading" class="loading-state">加载中...</div>
     <div v-else-if="products.length === 0" class="empty-state">暂无商品，点击上方按钮新增</div>
-    <table v-else class="data-table">
+    <div v-else-if="!filteredRows.length" class="empty-state">没有匹配的记录</div>
+      <table v-else class="data-table">
       <thead>
         <tr>
           <th>图标</th>
@@ -20,7 +22,7 @@
         </tr>
       </thead>
       <tbody>
-        <tr v-for="product in products" :key="product.id">
+        <tr v-for="product in filteredRows" :key="product.id">
           <td><span class="product-icon">{{ product.icon }}</span></td>
           <td class="name-cell">
             {{ product.name }}
@@ -108,6 +110,11 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { getProductList, createProduct, updateProduct, deleteProduct, type Product } from '@/api/admin'
 
 const products = ref<Product[]>([])
+const query = ref('')
+const filteredRows = computed(() => products.value.filter(row =>
+  [row.name, row.description].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())
+))
+
 const loading = ref(false)
 const saving = ref(false)
 const formVisible = ref(false)

@@ -3,6 +3,7 @@
         <div class="page-header">
           <h1>数据统计</h1>
           <div class="header-actions">
+            <router-link class="btn-secondary" to="/execution">查看执行记录</router-link>
             <el-select v-model="trendDays" size="default" style="width:120px" @change="loadTrend">
               <el-option label="近7天" :value="7" />
               <el-option label="近14天" :value="14" />

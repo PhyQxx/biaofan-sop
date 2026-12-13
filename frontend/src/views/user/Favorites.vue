@@ -1,4 +1,5 @@
 <template>
+  <header class="page-header"><h1>我的收藏</h1><router-link class="btn-secondary" to="/marketplace">浏览模板市场</router-link></header>
   <div class="page-body">
       <div v-if="loading" class="loading-state">加载中...</div>
       <div v-else-if="favorites.length === 0" class="empty-state">
@@ -13,7 +14,7 @@
           :key="item.templateId || item.id"
           class="fav-card"
         >
-          <div class="card-cover" @click="goDetail(item)">
+          <div class="card-cover" @click="goDetail(item)" tabindex="0" @keydown.enter="goDetail(item)">
             <img v-if="item.coverUrl" :src="item.coverUrl" :alt="item.title" loading="lazy" />
             <div v-else class="cover-placeholder">📋</div>
             <div class="card-overlay">

@@ -3,19 +3,20 @@
     <div class="page-header">
       <div>
         <h1 class="page-title">团队看板</h1>
-        <p class="page-desc">组织成员的执行概况、按时完成率与逾期任务追踪</p>
+        <p class="page-desc">跟踪成员进度和逾期任务</p>
       </div>
+      <router-link v-if="currentOrgId" class="btn-primary" to="/org/dispatch">派发任务</router-link>
     </div>
 
     <div v-if="!currentOrgId" class="card empty-card">
       <h3>请先切换到组织空间</h3>
-      <p>团队看板属于组织协同功能，请在左侧栏顶部切换至对应组织空间</p>
+      <p>团队看板属于组织协同功能，请在顶部切换至对应组织空间</p>
     </div>
 
     <template v-else>
       <div class="card table-card">
         <div class="card-head">
-          <h3>成员执行力矩阵</h3>
+          <h3>成员任务进度</h3>
         </div>
         <div v-if="loading" class="loading-hint"><el-skeleton :rows="4" animated /></div>
         <div v-else-if="!members.length" class="empty-hint">该组织还没有执行记录</div>

@@ -2,11 +2,12 @@
   <div class="editor-topbar">
     <div class="topbar-left">
       <button class="btn-back" @click="router.back()">← 返回</button>
-      <input v-model="form.title" class="title-input" placeholder="输入 SOP 标题..." />
+      <strong>{{ isEdit ? '编辑 SOP' : '新建 SOP' }}</strong>
+      <input aria-label="SOP 标题" v-model="form.title" class="title-input" placeholder="输入 SOP 标题..." />
     </div>
     <div class="topbar-right">
-      <button v-if="isEdit" class="btn-versions" @click="router.push(`/sop/${route.params.id}/versions`)">📋 版本历史</button>
-      <button v-if="isEdit" class="btn-delete" @click="handleDelete">🗑 删除</button>
+      <button v-if="isEdit" class="btn-versions" @click="router.push(`/sop/${route.params.id}/versions`)">版本历史</button>
+      <button v-if="isEdit" class="btn-delete" @click="handleDelete">删除</button>
       
       <!-- Actions based on scope and status -->
       <template v-if="form.scope === 'personal'">
@@ -34,7 +35,7 @@
   <div class="editor-body">
       <!-- Left: Step Outline Navigator -->
       <aside class="editor-outline card" v-if="form.content.length > 0">
-        <div class="outline-head">步骤大纲 ({{ form.content.length }})</div>
+        <div class="outline-head">步骤大纲 · {{ form.content.length }} 步</div>
         <div class="outline-list">
           <div
             v-for="(step, idx) in form.content"

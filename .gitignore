@@ -30,3 +30,6 @@ npm-debug.log*
 docker-compose.override.yml
 .gstack/
 /backend/src/main/resources/db/
+
+# Agent workspace data
+.workbuddy-ai/

@@ -1,94 +1,49 @@
 <template>
-  <div class="recent-activity">
-    <div class="activity-title">📅 近期积分动态</div>
-    <div class="activity-list">
-      <div class="activity-item" v-for="item in activities" :key="item.id">
-        <div class="activity-icon">{{ activityIcon(item.type) }}</div>
-        <div class="activity-body">
-          <div class="activity-desc">{{ item.description }}</div>
-          <div class="activity-time">{{ formatTime(item.createdAt) }}</div>
-        </div>
-        <div class="activity-rewards" v-if="item.change">
-          <span class="reward-score">{{ item.change > 0 ? '+' : '' }}{{ item.change }} 积分</span>
-        </div>
-      </div>
-      <div class="empty-activity" v-if="!activities.length">
-        <span>📋</span>
-        <p>还没有动态，开始执行 SOP 吧！</p>
-      </div>
+  <section class="recent-activity card">
+    <header>
+      <h2>近期积分动态</h2>
+      <router-link to="/profile?tab=history">全部明细 <el-icon><ArrowRight /></el-icon></router-link>
+    </header>
+    <div v-if="activities.length" class="ledger">
+      <ScoreHistoryItem v-for="item in activities" :key="item.id" :item="item" />
     </div>
-  </div>
+    <div v-else class="no-activity">
+      <svg width="114" height="82" viewBox="0 0 114 82" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="receipt" x2=".6" y2="1"><stop stop-color="#ebf8ff"/><stop offset="1" stop-color="#9cc6ff"/></linearGradient>
+          <linearGradient id="credit" x2="1" y2="1"><stop stop-color="#ffda78"/><stop offset="1" stop-color="#ff9d12"/></linearGradient>
+        </defs>
+        <ellipse cx="57" cy="73" rx="46" ry="6" fill="#6eabff" opacity=".14"/>
+        <rect x="19" y="15" width="46" height="54" rx="8" fill="#81b5ff" transform="rotate(-13 42 42)"/>
+        <g transform="rotate(8 56 38)">
+          <rect x="32" y="6" width="48" height="62" rx="9" fill="url(#receipt)" stroke="#8bbbff"/>
+          <rect x="37" y="11" width="38" height="52" rx="6" fill="white" opacity=".83"/>
+          <path d="M45 24H66M45 33H66M45 42H57" stroke="#83b6ff" stroke-width="4" stroke-linecap="round"/>
+        </g>
+        <circle cx="79" cy="55" r="17" fill="url(#credit)" stroke="#fff2c6" stroke-width="3"/>
+        <path d="m79 45 3 6 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1Z" fill="#fffcdf"/>
+        <path d="M95 9Q95 16 102 17 95 18 95 25 94 18 87 17 94 16 95 9" fill="#87bdff"/>
+      </svg>
+      <h3>还没有积分动态</h3>
+      <p>完成 SOP 后，可在这里查看积分变化。</p>
+      <router-link class="btn-primary" to="/execution">去执行台 <el-icon><Right /></el-icon></router-link>
+    </div>
+  </section>
 </template>
-
 <script setup lang="ts">
-
-
-/**
- * 近期活动记录组件
- * - 展示最近的积分变动、徽章获得等
- */
+import { ArrowRight, Right } from '@element-plus/icons-vue'
 import type { ScoreHistory } from '@/api/gamification'
-
+import ScoreHistoryItem from './ScoreHistoryItem.vue'
 defineProps<{ activities: ScoreHistory[] }>()
-
-function activityIcon(type: string) {
-  return { earn: '📋', redeem: '🎁' }[type] || '📌'
-}
-
-function formatTime(dateStr: string) {
-  const d = new Date(dateStr)
-  const now = new Date()
-  const diff = Math.floor((now.getTime() - d.getTime()) / 1000)
-  if (diff < 60) return '刚刚'
-  if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`
-  if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`
-  return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
 </script>
-
 <style scoped>
-.recent-activity {}
-.activity-title {
-  font-size: var(--font-size-base);
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin-bottom: var(--space-md);
-}
-.activity-list {}
-.activity-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--color-border);
-}
-.activity-item:last-child { border-bottom: none; }
-.activity-icon { font-size: 20px; flex-shrink: 0; }
-.activity-body { flex: 1; }
-.activity-desc { font-size: 13px; color: var(--color-text-primary); margin-bottom: 2px; }
-.activity-time { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
-.activity-rewards { display: flex; gap: 6px; flex-shrink: 0; }
-.reward-exp {
-  background: var(--color-primary-subtle);
-  color: var(--color-primary);
-  font-size: var(--font-size-xs);
-  padding: 2px 7px;
-  border-radius: var(--radius-sm);
-  font-weight: 600;
-}
-.reward-score {
-  background: rgba(255, 215, 0, 0.1);
-  color: var(--color-gold);
-  font-size: var(--font-size-xs);
-  padding: 2px 7px;
-  border-radius: var(--radius-sm);
-  font-weight: 600;
-}
-.empty-activity {
-  text-align: center;
-  padding: var(--space-xl);
-  color: var(--color-text-secondary);
-}
-.empty-activity span { font-size: 32px; display: block; margin-bottom: var(--space-sm); }
-.empty-activity p { font-size: 13px; }
+.recent-activity {display:flex;flex-direction:column;padding:24px 26px}
+header,header a {display:flex;align-items:center;justify-content:space-between;gap:5px}
+h2 {font-size:18px}
+header a {color:var(--color-primary);font-size:14px}
+.ledger {margin-top:8px}
+.no-activity {flex:1;padding:22px 0 8px;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center}
+h3 {font-size:16px;margin:12px 0 5px}
+p {color:var(--color-text-secondary);margin-bottom:18px;font-size:14px}
+@media(max-width:600px){.recent-activity{padding:20px}}
 </style>

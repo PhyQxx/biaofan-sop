@@ -1,9 +1,10 @@
 <template>
+  <header class="page-header"><h1>模板市场</h1><router-link class="btn-secondary" to="/user/favorites">我的收藏</router-link></header>
   <div class="page-body">
       <!-- Search Bar -->
       <div class="search-bar">
         <input
-          v-model="keyword"
+          v-model="keyword" type="search" @search="handleSearch" aria-label="搜索模板"
           class="search-input"
           placeholder="搜索模板名称或描述..."
           @keyup.enter="handleSearch"

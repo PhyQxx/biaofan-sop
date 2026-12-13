@@ -3,7 +3,7 @@
     <!-- Topbar: Immersive Header -->
     <header class="exec-header">
       <div class="header-left">
-        <button class="btn-icon-back" @click="handleBack" title="退出执行">
+        <button class="btn-icon-back" @click="handleBack" title="退出执行" aria-label="退出执行">
           <span class="icon">✕</span>
         </button>
         <div class="sop-meta">
@@ -76,7 +76,7 @@
           <div class="finished-view" v-else-if="isCompleted">
             <div class="celebration">
               <div class="icon">🏆</div>
-              <h2>任务圆满完成！</h2>
+              <h2>流程已完成</h2>
               <p>周期性任务已归档，您已获得相应的经验值与积分奖励。</p>
             </div>
             <div class="stats-grid">
@@ -94,6 +94,7 @@
               </div>
             </div>
             <div class="action-row">
+              <router-link class="btn-secondary" to="/profile?tab=history">积分明细</router-link>
               <button class="btn-secondary" @click="router.push('/')">返回工作台</button>
               <button class="btn-primary" @click="router.push('/execution')">查看其他任务</button>
             </div>
@@ -280,7 +281,9 @@ const aiAutoFill = computed(() => {
 
 const totalSteps = computed(() => steps.value.length || 0)
 const currentStepData = computed(() => steps.value[currentStep.value - 1])
-const progressPercent = computed(() => totalSteps.value ? Math.round((currentStep.value / totalSteps.value) * 100) : 0)
+const progressPercent = computed(() => isCompleted.value ? 100 : totalSteps.value
+      ? Math.round(Math.max(0, (execution.value?.currentStep ?? 1) - 1) / totalSteps.value * 100)
+      : 0)
 const isCompleted = computed(() => execution.value?.status === 'completed')
 const isOverdue = computed(() => execution.value?.status === 'overdue')
 const resuming = ref(false)

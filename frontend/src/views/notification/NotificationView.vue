@@ -1,12 +1,12 @@
 <template>
-  <!-- Filter Tabs -->
+  <div class="page-header"><h1>通知中心</h1></div>
   <div class="notif-toolbar">
     <div class="filter-tabs">
       <button class="filter-tab" :class="{ active: filter === null }" @click="filter = null">全部</button>
       <button class="filter-tab" :class="{ active: filter === 0 }" @click="filter = 0">未读 ({{ unreadCount }})</button>
       <button class="filter-tab" :class="{ active: filter === 1 }" @click="filter = 1">已读</button>
     </div>
-    <button v-if="notifications.length" class="btn-read-all" @click="markAllRead">全部已读</button>
+    <button v-if="unreadCount" class="btn-read-all" @click="markAllRead">全部已读</button>
   </div>
 
   <!-- Notification List -->
@@ -16,7 +16,7 @@
       :key="n.id"
       class="notif-card"
       :class="{ unread: !n.isRead }"
-      @click="handleClick(n)"
+      role="button" tabindex="0" @keydown.enter="handleClick(n)" @click="handleClick(n)"
     >
       <div class="notif-icon">{{ metaOf(n.type).icon }}</div>
       <div class="notif-body">
@@ -35,7 +35,7 @@
   </div>
   <div v-else class="empty-state">
     <div class="empty-icon">🔔</div>
-    <p>暂无通知</p>
+    <p>{{ filter === 0 ? '没有未读通知' : '暂无通知' }}</p>
     <p class="empty-sub">执行 SOP 后会收到提醒</p>
   </div>
 </template>

@@ -4,19 +4,13 @@
       <!-- Left Brand Showcase -->
       <div class="auth-brand-panel">
         <div class="brand-top">
-          <div class="brand-badge">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 2L2 7l10 5 10-5-10-5z" />
-              <path d="M2 17l10 5 10-5" />
-              <path d="M2 12l10 5 10-5" />
-            </svg>
-          </div>
+          <img src="/sail.svg" alt="" width="36" height="36"/>
           <span>标帆 SOP</span>
         </div>
 
         <div class="brand-copy">
           <h1>让每一次标准执行<br />都有迹可循</h1>
-          <p>个人私有与组织协同双轨隔离，集成 AI 智能生成、周期调度与团队游戏化激励，助力企业知识沉淀与高效落地。</p>
+          <p>编写流程、派发任务，在同一处跟进每一步。</p>
         </div>
 
         <div class="brand-footer">© 2026 标帆软件 · Enterprise SOP Platform</div>
@@ -36,7 +30,7 @@
               <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
               <circle cx="12" cy="7" r="4" />
             </svg>
-            <input v-model="form.phone" class="form-input" placeholder="请输入用户名或手机号" type="text" />
+            <input v-model="form.phone" autocomplete="username" class="form-input" placeholder="请输入用户名或手机号" type="text" />
           </div>
         </div>
 
@@ -47,7 +41,7 @@
               <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
               <path d="M7 11V7a5 5 0 0 1 10 0v4" />
             </svg>
-            <input v-model="form.password" class="form-input" placeholder="请输入密码" type="password" @keyup.enter="handleLogin" />
+            <input v-model="form.password" autocomplete="current-password" class="form-input" placeholder="请输入密码" type="password" @keyup.enter="handleLogin" />
           </div>
         </div>
 

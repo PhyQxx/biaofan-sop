@@ -1,0 +1,31 @@
+<svg viewBox="0 0 620 184" xmlns="http://www.w3.org/2000/svg" fill="none">
+  <defs>
+    <linearGradient id="haze"><stop stop-color="#d7f1ff" stop-opacity="0"/><stop offset="1" stop-color="#adcfff"/></linearGradient>
+    <linearGradient id="wave" x2=".95" y2=".25"><stop stop-color="#cdecff" stop-opacity="0"/><stop offset=".45" stop-color="#9ddaff"/><stop offset="1" stop-color="#4082ff"/></linearGradient>
+    <linearGradient id="swell" x2=".9" y2=".4"><stop stop-color="#d6efff" stop-opacity="0"/><stop offset=".5" stop-color="#80c8ff"/><stop offset="1" stop-color="#145deb"/></linearGradient>
+    <linearGradient id="sail" x1=".4" x2=".95" y2=".65"><stop stop-color="white"/><stop offset=".65" stop-color="#f7fdff"/><stop offset="1" stop-color="#a6d7ff"/></linearGradient>
+    <linearGradient id="fold" x1=".15" x2=".85" y2=".8"><stop stop-color="#ccf5ff"/><stop offset=".5" stop-color="#66afff"/><stop offset="1" stop-color="#205cd8"/></linearGradient>
+    <linearGradient id="sky"><stop stop-color="#cfeaff" stop-opacity="0"/><stop offset="1" stop-color="#b1d8ff" stop-opacity=".95"/></linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h620v184H0z"/>
+  <circle fill="#fff" opacity=".4" cx="450" cy="84" r="64"/>
+  <path d="M0 150Q150 80 300 117T620 49V184H0" fill="url(#haze)"/>
+  <path d="M0 167C162 175 250 77 376 117S543 109 620 76V184H0" fill="url(#wave)" opacity=".72"/>
+  <g stroke="#4687c8" stroke-linecap="round" stroke-width="2" opacity=".68">
+    <path d="M232 57q8-3 16 4 3-9 14-10M280 35q5-1 10 4 2-6 9-7M523 54q5-2 11 3 3-6 9-7"/>
+  </g>
+  <path d="M38 184C215 186 252 113 376 137S545 129 620 101V184" fill="url(#swell)"/>
+  <g transform="translate(383 90) rotate(-7)">
+    <path d="M-69 35 11-69 0 20Z" fill="url(#sail)"/>
+    <path d="M11-69 0 20-69 35-17 12Z" fill="url(#fold)"/>
+    <path d="M18-41 60 30 10 20Z" fill="url(#sail)"/>
+    <path d="M18-41 23 14 60 30 10 20Z" fill="#81b8fa"/>
+    <path d="M-79 40 4 26 78 38 32 57H-44Z" fill="#fff"/>
+    <path d="M-79 40 5 47 78 38 32 57H-44Z" fill="url(#fold)"/>
+    <path d="M11-69 40-61 10-55Z" fill="#367dfe"/>
+  </g>
+  <path d="M98 184Q218 150 326 150C460 150 482 110 620 127V184" fill="url(#wave)"/>
+  <path d="M240 184C382 181 514 119 620 143V184" fill="url(#swell)"/>
+  <path d="M427 184Q528 145 620 157V184" fill="#84cdff" opacity=".65"/>
+  <path d="M231 158Q268 147 316 148M464 148l52-11M473 155l19-4" stroke="#fff" stroke-opacity=".74" stroke-width="2" stroke-linecap="round"/>
+</svg>

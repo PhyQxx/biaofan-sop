@@ -88,7 +88,9 @@ export function useExecutionStep(cfg: UseExecutionStepConfig) {
   const currentStepData = computed(() => steps.value[currentStep.value - 1])
 
   const progressPercent = computed(() =>
-    totalSteps.value ? Math.round((currentStep.value / totalSteps.value) * 100) : 0,
+    isCompleted.value ? 100 : totalSteps.value
+      ? Math.round(Math.max(0, (execution.value?.currentStep ?? 1) - 1) / totalSteps.value * 100)
+      : 0,
   )
 
   const isCompleted = computed(() => execution.value?.status === 'completed')

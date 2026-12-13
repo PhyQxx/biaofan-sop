@@ -1,5 +1,6 @@
 <template>
   <div class="execution-list-page">
+    <StartExecution ref="picker" :tasks="tasks" />
     <header class="page-header">
       <div>
         <h1>执行台</h1>
@@ -16,7 +17,7 @@
             <span class="label">待开始</span>
           </div>
         </div>
-        <button class="btn-primary" @click="router.push('/')">+ 发起执行</button>
+        <button class="btn-primary" @click="picker?.open()">+ 发起执行</button>
       </div>
     </header>
 
@@ -40,6 +41,7 @@
         </div>
       </div>
 
+      <div v-else-if="failed" class="card empty-state">读取任务失败 <button class="btn-secondary" @click="loadTasks">重试</button></div>
       <div v-else-if="currentList.length" class="exec-grid">
         <div
           v-for="task in currentList"
@@ -72,14 +74,14 @@
               </div>
             </div>
             <div class="progress-section" v-else-if="task.status === 'completed'">
-              <div class="success-seal">已达成合规 ✓</div>
+              <div class="success-seal">已完成 ✓</div>
             </div>
             <div class="progress-section" v-else>
               <div class="pending-hint">{{ task.status === 'overdue' ? '已超过执行期限' : '等待开始执行' }}</div>
             </div>
 
-            <button class="btn-action">
-              {{ task.status === 'completed' ? '回顾记录' : (task.status === 'abnormal' ? '查看情况' : '进入执行座舱 →') }}
+            <button class="btn-action" @click.stop="openTask(task)">
+              {{ task.status === 'completed' ? '回顾记录' : (task.status === 'abnormal' ? '查看情况' : '进入执行 →') }}
             </button>
           </div>
         </div>
@@ -88,7 +90,7 @@
       <div v-else class="card empty-state">
         <h3>当前列表暂无任务</h3>
         <p>{{ emptySubText }}</p>
-        <button v-if="tab === 'pending'" class="btn-primary" @click="router.push('/')">去工作台选择 SOP 执行</button>
+        <button v-if="tab === 'pending'" class="btn-primary" @click="picker?.open()">选择 SOP 执行</button>
         <button v-else class="btn-secondary" @click="tab = 'pending'">查看待执行任务</button>
       </div>
     </main>
@@ -96,44 +98,14 @@
 </template>
 
 <script setup lang="ts">
-/**
- * 执行台列表 - 统一现代卡片与分段筛选
- */
-import { ref, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
-import request from '@/api'
-import { getReceivedDispatches, type DispatchView } from '@/api/dispatch'
+import { ref, computed } from 'vue'
+import { useTasks } from '@/composables/useTasks'
+import StartExecution from '@/components/StartExecution.vue'
 
-interface TaskCard {
-  key: string
-  kind: 'instance' | 'execution'
-  id: number
-  sopId: number
-  status: string
-  sopTitle: string
-  category: string
-  periodText: string
-  dispatcherName?: string
-  startedAt?: string | null
-  deadline?: string | null
-  currentStep: number
-  totalSteps: number
-  startedAtMs: number
-}
-
-const LINK_WINDOW_MS = 2 * 60 * 1000
-const PAGE_SIZE = 50
-const router = useRouter()
-
-const loading = ref(true)
-const tasks = ref<TaskCard[]>([])
+const { tasks, loading, failed, loadTasks, openTask, pendingList, inProgressList, overdueList, completedList } = useTasks()
+type TaskCard = typeof tasks.value[number]
 const tab = ref('pending')
-
-const pendingList = computed(() => tasks.value.filter(t => t.status === 'pending'))
-const inProgressList = computed(() => tasks.value.filter(t => t.status === 'in_progress' || t.status === 'abnormal'))
-const overdueList = computed(() => tasks.value.filter(t => t.status === 'overdue'))
-const completedList = computed(() => tasks.value.filter(t => t.status === 'completed'))
-
+const picker = ref<InstanceType<typeof StartExecution>>()
 const tabs = computed(() => [
   { key: 'pending', label: '待执行', count: pendingList.value.length },
   { key: 'in_progress', label: '进行中', count: inProgressList.value.length },
@@ -153,8 +125,8 @@ const currentList = computed(() => {
 
 const emptySubText = computed(() => {
   const map: Record<string, string> = {
-    pending: '暂无待执行任务。发布 SOP 后，系统会按周期自动生成，也可以在工作台直接发起执行。',
-    in_progress: '当前没有进行中的任务，去工作台发起一个流程吧。',
+    pending: '暂无待执行任务。发布 SOP 后，系统会按周期自动生成，也可以直接发起执行。',
+    in_progress: '当前没有进行中的任务，可以直接选择 SOP 发起执行。',
     overdue: '目前没有任何逾期任务，继续保持。',
     completed: '你还没有完成过任何 SOP 执行。',
   }
@@ -178,93 +150,12 @@ const formatDate = (d?: string | null) => {
   return parsed.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
 }
 
-const formatPeriod = (start?: string | null, end?: string | null) => {
-  const s = parseDate(start)
-  const e = parseDate(end)
-  if (!s || !e) return '单次执行'
-  const fmt = (d: Date) => `${d.getMonth() + 1}/${d.getDate()}`
-  return `${fmt(s)} ~ ${fmt(e)}`
-}
-
 const progressWidth = (task: TaskCard) => {
   if (!task.totalSteps) return '0%'
   const done = Math.max(0, task.currentStep - (task.status === 'completed' ? 0 : 1))
   return Math.round((done / task.totalSteps) * 100) + '%'
 }
 
-const openTask = (task: TaskCard) => {
-  router.push(task.kind === 'instance' ? `/instance/${task.id}` : `/execution/${task.id}`)
-}
-
-const recordsOf = (res: any): any[] => {
-  const data = res?.data
-  if (Array.isArray(data)) return data
-  return Array.isArray(data?.records) ? data.records : []
-}
-
-const loadTasks = async () => {
-  loading.value = true
-  try {
-    const [instRes, execRes] = await Promise.all([
-      request.get('/instance/my', { params: { page: 1, pageSize: PAGE_SIZE } }),
-      request.get('/execution/my', { params: { page: 1, pageSize: PAGE_SIZE } }),
-    ])
-    const instances = recordsOf(instRes)
-    const executions = recordsOf(execRes)
-    const dispatchRes = await getReceivedDispatches().catch(() => null)
-    const dispatchedBy = new Map<number, DispatchView>()
-    if (dispatchRes && dispatchRes.code === 200 && Array.isArray(dispatchRes.data)) {
-      dispatchRes.data.forEach((d) => { if (d.executionId) dispatchedBy.set(d.executionId, d) })
-    }
-
-    const decorate = (x: any, kind: TaskCard['kind'], periodText: string, dispatcherName?: string): TaskCard => {
-      const started = parseDate(x.startedAt)
-      return {
-        key: `${kind}-${x.id}`,
-        kind,
-        id: x.id,
-        sopId: x.sopId,
-        status: x.status,
-        sopTitle: x.sopTitle || '未命名 SOP',
-        category: x.sopCategory || '',
-        periodText,
-        dispatcherName,
-        startedAt: x.startedAt,
-        deadline: x.deadline,
-        currentStep: x.currentStep || 0,
-        totalSteps: x.stepCount || 0,
-        startedAtMs: started ? started.getTime() : 0,
-      }
-    }
-
-    const instanceCards = instances
-      .filter((i: any) => i.status !== 'cancelled')
-      .map((i: any) => decorate(i, 'instance', formatPeriod(i.periodStart, i.periodEnd)))
-
-    const executionCards = executions
-      .filter((e: any) => e.status !== 'cancelled')
-      .filter((e: any) => {
-        if (e.instanceId) return false
-        const execStartedAt = parseDate(e.startedAt)?.getTime() ?? 0
-        const linkedToInstance = execStartedAt > 0 && instanceCards.some(
-          i => i.sopId === e.sopId && i.startedAtMs > 0 && Math.abs(i.startedAtMs - execStartedAt) < LINK_WINDOW_MS
-        )
-        return !linkedToInstance
-      })
-      .map((e: any) => {
-        const dispatch = dispatchedBy.get(e.id)
-        return decorate(e, 'execution', dispatch ? '组织派发' : '单次执行', dispatch?.dispatcherName ?? undefined)
-      })
-
-    const rank = (t: TaskCard) => (t.status === 'completed' ? 1 : 0)
-    tasks.value = [...instanceCards, ...executionCards]
-      .sort((a, b) => rank(a) - rank(b) || b.startedAtMs - a.startedAtMs)
-  } finally {
-    loading.value = false
-  }
-}
-
-onMounted(loadTasks)
 </script>
 
 <style scoped>

@@ -1,4 +1,5 @@
 <template>
+  <header class="page-header"><router-link class="btn-secondary" to="/marketplace">← 模板市场</router-link><router-link to="/user/favorites">我的收藏 ›</router-link></header>
   <div v-if="loading" class="loading-state">加载中...</div>
     <div v-else-if="!template" class="empty-state">模板不存在</div>
     <div v-else class="page-body">

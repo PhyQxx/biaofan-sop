@@ -1,8 +1,9 @@
 <template>
   <div class="page-header">
-    <h2 class="page-title">📋 模板审核</h2>
+    <h2 class="page-title">模板审核</h2>
       <div class="header-controls">
-        <select v-model="filterStatus" class="filter-select" @change="fetchList">
+        <router-link class="btn-secondary" to="/admin/marketplace/categories">市场分类</router-link>
+        <select v-model="filterStatus" class="filter-select" @change="changePage(1)">
           <option value="">全部状态</option>
           <option value="pending">待审核</option>
           <option value="approved">已通过</option>
@@ -15,7 +16,7 @@
     <!-- Audit Cards -->
     <div class="audit-section">
       <div v-if="loading" class="loading-state">加载中...</div>
-      <div v-else-if="pendingList.length === 0 && filterStatus !== '' && filterStatus !== 'pending'" class="empty-state">
+      <div v-else-if="!pendingList.length && !auditList.length" class="empty-state">
         <div class="empty-icon">📋</div>
         <div>暂无审核记录</div>
       </div>
@@ -58,7 +59,7 @@
         </template>
 
         <!-- Other list -->
-        <template v-if="filterStatus !== 'pending' && filterStatus !== ''">
+        <template v-if="auditList.length">
           <div class="section-title-row">
             <span class="section-label">{{ statusLabel(filterStatus) }} ({{ auditList.length }})</span>
           </div>
@@ -150,7 +151,7 @@ import StatusBadge from './StatusBadge.vue'
 
 const PAGE_SIZE = 20
 
-const filterStatus = ref('')
+const filterStatus = ref('pending')
 const auditList = ref<Template[]>([])
 const pendingList = ref<Template[]>([])
 const total = ref(0)
@@ -165,7 +166,7 @@ const rejectForm = ref({ reason: '' })
 
 const statusLabel = (s: string) => {
   const map: Record<string, string> = { approved: '已通过', rejected: '已驳回', offline: '已下架' }
-  return map[s] || s
+  return map[s] || '其他记录'
 }
 
 const formatDate = (d?: string) => d ? d.slice(0, 10) : ''
@@ -173,15 +174,12 @@ const formatDate = (d?: string) => d ? d.slice(0, 10) : ''
 const fetchList = async () => {
   loading.value = true
   try {
-    if (filterStatus.value === 'pending' || filterStatus.value === '') {
-      // fetch pending first
-      const res = await getAuditList({ status: 'pending' })
-      pendingList.value = res.data?.templates || []
-    }
     const status = filterStatus.value || undefined
     const res = await getAuditList({ status, page: page.value, pageSize: PAGE_SIZE })
     if (res.success) {
-      auditList.value = res.data?.templates || []
+      const records = res.data?.templates || []
+      pendingList.value = records.filter(item => item.status === 'pending')
+      auditList.value = records.filter(item => item.status !== 'pending')
       total.value = res.data?.total || 0
     }
   } catch (e) {
@@ -479,7 +477,7 @@ onMounted(() => {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   font-size: var(--font-size-base);
-  background: #0F1117;
+  background: var(--color-bg-base);
   color: var(--color-text-primary);
   resize: vertical;
   outline: none;

@@ -1,9 +1,9 @@
 <template>
   <div class="admin-page">
     <div class="page-header">
-      <h2 class="page-title">👤 用户管理</h2>
+      <h2 class="page-title">用户管理 <small>共 {{ total }} 人</small></h2>
       <div class="toolbar">
-        <input v-model="keyword" class="search-input" placeholder="搜索手机号或昵称..." @keyup.enter="reload" />
+        <input type="search" aria-label="搜索用户" @search="reload" v-model="keyword" class="search-input" placeholder="搜索手机号或昵称..." @keyup.enter="reload" />
         <button class="btn-secondary" @click="reload">搜索</button>
       </div>
     </div>

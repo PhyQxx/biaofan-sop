@@ -13,13 +13,12 @@
       />
     </div>
     <div class="empty-badges" v-else>
-      <span>🏅</span>
-      <p>还没有徽章，继续加油！</p>
+      <p>{{ badges.length ? "点击下方徽章，查看解锁条件。" : "暂时没有可获得的徽章" }}</p>
     </div>
 
     <div class="section-title locked-title" v-if="lockedBadges.length">
       <span>未解锁徽章</span>
-      <button class="toggle-btn" @click="showLocked = !showLocked">
+      <button class="toggle-btn" :aria-expanded="showLocked" @click="showLocked = !showLocked">
         {{ showLocked ? '收起' : `展开 ${lockedBadges.length} 个` }}
       </button>
     </div>
@@ -49,7 +48,7 @@ import type { Badge } from '@/api/gamification'
 const props = defineProps<{ badges: Badge[] }>()
 defineEmits<{ 'badge-click': [badge: Badge] }>()
 
-const showLocked = ref(false)
+const showLocked = ref(true)
 const unlockedBadges = computed(() => props.badges.filter((b) => b.unlocked))
 const lockedBadges = computed(() => props.badges.filter((b) => !b.unlocked))
 </script>
@@ -86,12 +85,12 @@ const lockedBadges = computed(() => props.badges.filter((b) => !b.unlocked))
 .toggle-btn:hover { background: var(--color-bg-elevated); color: var(--color-text-primary); }
 .badge-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
   gap: 14px;
 }
 .empty-badges {
-  text-align: center;
-  padding: var(--space-2xl);
+  text-align: left;
+  padding: 12px 0;
   color: var(--color-text-secondary);
 }
 .empty-badges span { font-size: 40px; display: block; margin-bottom: var(--space-sm); }

@@ -13,7 +13,7 @@
       </div>
       <div class="form-group">
         <label>端口</label>
-        <input v-model.number="form.port" type="number" placeholder="587" />
+        <input v-model.number="form.port" type="number" min="1" max="65535" placeholder="587" />
       </div>
       <div class="form-group">
         <label>邮箱账号</label>
@@ -21,7 +21,7 @@
       </div>
       <div class="form-group">
         <label>授权码/密码</label>
-        <input v-model="form.password" type="password" :placeholder="form._hasPassword ? '留空则不修改' : '请输入授权码'" />
+        <el-input v-model="form.password" type="password" autocomplete="new-password" show-password :placeholder="form._hasPassword ? '留空则不修改' : '请输入授权码'" />
       </div>
       <div class="form-group">
         <label>发件人地址</label>
@@ -179,7 +179,7 @@ async function handleTest() {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   font-size: var(--font-size-base);
-  background: #0F1117;
+  background: var(--color-bg-base);
   color: var(--color-text-primary);
 }
 .form-group input:focus, .form-group select:focus {
@@ -213,7 +213,7 @@ async function handleTest() {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   font-size: var(--font-size-base);
-  background: #0F1117;
+  background: var(--color-bg-base);
   color: var(--color-text-primary);
   width: 200px;
 }

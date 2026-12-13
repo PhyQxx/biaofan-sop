@@ -1,152 +1,43 @@
 <template>
   <div class="profile-page">
-    <!-- Page Header -->
     <div class="page-header">
-      <h1>👤 个人中心</h1>
-      <div class="page-tabs">
-        <button
-          v-for="tab in tabs"
-          :key="tab.key"
-          class="tab-btn"
-          :class="{ active: activeTab === tab.key }"
-          @click="switchTab(tab.key)"
-        >
-          {{ tab.icon }} {{ tab.label }}
+      <h1>个人中心</h1>
+      <nav class="page-tabs" aria-label="个人中心">
+        <button v-for="tab in tabs" :key="tab.key" :class="{active: activeTab === tab.key}"
+          :aria-current="activeTab === tab.key ? 'page' : undefined" @click="switchTab(tab.key)">
+          {{ tab.label }}
         </button>
-      </div>
+      </nav>
     </div>
 
-    <!-- Loading -->
-    <div class="loading-state" v-if="loading">
-      <div class="loading-spinner"></div>
-      <p>加载中...</p>
-    </div>
-
-    <!-- Tab: 概览 -->
-    <div v-if="!loading && activeTab === 'overview'">
-      <ProfileOverview
-        :username="username"
-        :level="profile?.level || 1"
-        :rank="profile?.rank || 'bronze'"
-        :rankName="profile?.rankName || '青铜'"
-        :totalScore="profile?.totalScore || 0"
-        :streakDays="profile?.streakDays || 0"
-        :lastActiveAt="profile?.lastActiveAt"
-        :badgeCount="profile?.unlockedBadges || 0"
-        :totalBadgeCount="profile?.totalBadges || 0"
-      />
-      <RecentActivity :activities="profile?.recentHistory || []" />
-    </div>
-
-    <!-- Tab: 徽章墙 -->
-    <div v-if="!loading && activeTab === 'badges'">
-      <BadgeWall
-        :badges="badges"
-        @badge-click="openBadgeModal"
-      />
-    </div>
-
-    <!-- Tab: 成长进度 -->
-    <div v-if="!loading && activeTab === 'growth'">
-      <LevelProgress
-        :username="username"
-        :level="profile?.level || 1"
-        :exp="profile?.exp || 0"
-        :expToNext="profile?.expToNext || 100"
-        :rank="profile?.rank || 'bronze'"
-        :rankName="profile?.rankName || '青铜'"
-        :totalScore="profile?.totalScore || 0"
-        :streakDays="profile?.streakDays || 0"
-        :badgeCount="profile?.unlockedBadges || 0"
-        :totalBadgeCount="profile?.totalBadges || 0"
-      />
-
-      <div class="growth-tips">
-        <div class="tips-title">💡 成长攻略</div>
-        <div class="tips-grid">
-          <div class="tip-card">📋 每完成1个 SOP<br><strong>获得 10-50 EXP</strong></div>
-          <div class="tip-card">⏰ 按时完成额外奖励<br><strong>+5 EXP</strong></div>
-          <div class="tip-card">🔥 连续7天完成<br><strong>额外奖励 +20</strong></div>
-          <div class="tip-card">🏅 获得徽章<br><strong>大量 EXP + 积分</strong></div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Tab: 积分明细 -->
-    <div v-if="!loading && activeTab === 'history'">
-      <div class="history-header">
-        <div class="history-stats">
-          <span class="stat-chip income">📈 已加载收入：+{{ incomeTotal }}</span>
-          <span class="stat-chip expense">📉 已加载支出：{{ expenseTotal }}</span>
-        </div>
-        <div class="history-pager">
-          <button class="pager-btn" :disabled="historyPage <= 1" @click="prevHistory()">◀</button>
-          <span>第 {{ historyPage }} 页</span>
-          <button class="pager-btn" :disabled="!hasNextPage" @click="nextHistory()">▶</button>
-        </div>
-      </div>
-      <ScoreHistoryItem
-        v-for="item in historyItems"
-        :key="item.id"
-        :item="item"
-      />
-      <div class="empty-state" v-if="!historyItems.length && !loadingHistory">
-        <span>💰</span>
-        <p>暂无积分记录</p>
-      </div>
-    </div>
-
-    <!-- Tab: 积分商城 -->
-    <div v-if="!loading && activeTab === 'store'">
-      <div class="store-header">
-        <div class="store-score">
-          可用积分：<strong>{{ availableScore }}</strong>
-        </div>
-      </div>
-      <div class="store-grid">
-        <ScoreStoreCard
-          v-for="product in storeProducts"
-          :key="product.id"
-          :product="product"
-          :userScore="availableScore"
-          @redeem="handleRedeem"
-        />
-      </div>
-      <div class="empty-state" v-if="!storeProducts.length && !loadingStore">
-        <span>🎁</span>
-        <p>暂无商品</p>
-      </div>
-    </div>
-
-    <!-- Tab: 设置 -->
-    <div v-if="!loading && activeTab === 'settings'">
+    <div v-if="activeTab === 'settings'" class="columns settings">
       <!-- 账号设置 -->
       <div class="settings-card">
-        <div class="settings-title">🔑 账号设置</div>
+        <h2 class="settings-title">账号设置</h2>
         <div class="settings-group">
-          <label class="settings-label">用户名</label>
+          <label class="settings-label" for="profile-name">用户名</label>
           <div class="settings-row">
-            <input v-model="settingsForm.username" class="settings-input" placeholder="输入用户名" />
+            <input id="profile-name" @keyup.enter="saveProfile" v-model.trim="settingsForm.username" class="settings-input" placeholder="输入用户名" />
             <button class="settings-btn" @click="saveProfile">保存</button>
           </div>
         </div>
         <div class="settings-group">
-          <label class="settings-label">修改密码</label>
-          <input v-model="settingsForm.oldPassword" type="password" class="settings-input" placeholder="旧密码" />
-          <input v-model="settingsForm.newPassword" type="password" class="settings-input" placeholder="新密码（至少6位）" style="margin-top:8px" />
-          <input v-model="settingsForm.confirmPassword" type="password" class="settings-input" placeholder="确认新密码" style="margin-top:8px" />
+          <label class="settings-label" for="old-password">修改密码</label>
+          <input id="old-password" autocomplete="current-password" v-model="settingsForm.oldPassword" type="password" class="settings-input" placeholder="旧密码" />
+          <input v-model="settingsForm.newPassword" type="password" autocomplete="new-password" class="settings-input" aria-label="新密码" placeholder="新密码（至少6位）" style="margin-top:8px" />
+          <input v-model="settingsForm.confirmPassword" type="password" autocomplete="new-password" class="settings-input" aria-label="确认新密码" placeholder="确认新密码" style="margin-top:8px" />
           <button class="settings-btn" style="margin-top:10px" @click="savePassword">修改密码</button>
         </div>
         <div class="settings-group">
-          <label class="settings-label">手机号</label>
+          <label class="settings-label" for="profile-phone">手机号</label>
           <div class="settings-row">
-            <input v-model="settingsForm.phone" class="settings-input" placeholder="输入新手机号" maxlength="11" />
+            <input id="profile-phone" type="tel" inputmode="numeric" v-model="settingsForm.phone" class="settings-input" placeholder="输入新手机号" maxlength="11" />
             <button class="settings-btn" :disabled="sendingCode || codeCountdown > 0" @click="sendPhoneCode">
               {{ codeCountdown > 0 ? `${codeCountdown}s 后重发` : '发送验证码' }}
             </button>
           </div>
           <div class="settings-row" style="margin-top:8px">
-            <input v-model="settingsForm.code" class="settings-input" placeholder="短信验证码" maxlength="6" />
+            <input v-model="settingsForm.code" class="settings-input" aria-label="短信验证码" autocomplete="one-time-code" inputmode="numeric" placeholder="短信验证码" maxlength="6" />
             <button class="settings-btn" @click="savePhone">保存</button>
           </div>
           <p class="settings-hint">
@@ -154,86 +45,72 @@
           </p>
         </div>
       </div>
-
-      <!-- 通知设置 -->
-      <div class="settings-card" style="margin-top:16px">
-        <div class="settings-title">🔔 通知设置</div>
-        <div class="settings-group">
-          <label class="settings-label">通知类型订阅</label>
-          <div class="trigger-grid">
-            <label
-              v-for="opt in NOTIF_TYPE_OPTIONS"
-              :key="opt.key"
-              class="trigger-check"
-              :class="{ checked: notifForm.triggerTypes.includes(opt.key) }"
-            >
-              <input type="checkbox" :value="opt.key" v-model="notifForm.triggerTypes" />
-              {{ opt.label }}
-            </label>
-          </div>
-          <p class="settings-hint">不勾选任何类型 = 推送全部通知</p>
-
-          <label class="settings-label" style="margin-top:14px">Webhook 通知</label>
-          <select v-model="notifForm.platform" class="settings-input">
-            <option value="feishu">飞书</option>
-            <option value="dingtalk">钉钉</option>
-          </select>
-          <input v-model="notifForm.webhookUrl" class="settings-input" placeholder="Webhook URL" style="margin-top:8px" />
-          <input v-model="notifForm.secret" class="settings-input" placeholder="Secret（选填）" style="margin-top:8px" />
-          <input v-model="notifForm.botName" class="settings-input" placeholder="Bot 名称（选填）" style="margin-top:8px" />
-          <div class="settings-toggle-row" style="margin-top:10px">
-            <span class="settings-label" style="margin:0">启用 Webhook</span>
-            <button class="settings-toggle" :class="{ active: notifForm.webhookEnabled }" @click="notifForm.webhookEnabled = !notifForm.webhookEnabled">
-              <span class="settings-toggle-dot"></span>
-            </button>
-          </div>
-          <button class="settings-btn" style="margin-top:12px" @click="saveWebhook">保存 Webhook</button>
-        </div>
-        <div class="settings-divider"></div>
-        <div class="settings-group">
-          <label class="settings-label">邮箱通知</label>
-          <div class="settings-row">
-            <input v-model="notifForm.email" class="settings-input" placeholder="输入邮箱地址" />
-            <button class="settings-btn" @click="saveEmail">保存</button>
-          </div>
-          <div class="settings-toggle-row" style="margin-top:10px">
-            <span class="settings-label" style="margin:0">启用邮箱通知</span>
-            <button class="settings-toggle" :class="{ active: notifForm.emailEnabled }" @click="notifForm.emailEnabled = !notifForm.emailEnabled">
-              <span class="settings-toggle-dot"></span>
-            </button>
-          </div>
-          <button class="settings-btn" style="margin-top:12px" @click="saveEmail">保存邮箱设置</button>
-        </div>
-      </div>
+      <NotificationSettings />
     </div>
-
-    <!-- Badge Modal -->
-    <BadgeModal
-      v-if="selectedBadge"
-      :badge="selectedBadge"
-      @close="selectedBadge = null"
-    />
-
-    <!-- Redeem Success Modal -->
-    <Teleport to="body">
-      <div class="modal-overlay" v-if="redeemResult">
-        <div class="redeem-modal">
-          <div class="redeem-particles">
-            <span v-for="i in 8" :key="i" class="rp" :style="rpStyle(i)">✨</span>
-          </div>
-          <div class="redeem-icon">🎉</div>
-          <h2>✨ 兑换成功！✨</h2>
-          <div class="redeem-product">
-            <span class="redeem-icon-sm">{{ redeemResult.productName }}</span>
-          </div>
-          <div class="redeem-balance">
-            <span>-{{ redeemAmount }} 积分</span>
-            <span>剩余 {{ redeemResult.remainingScore }} 积分</span>
-          </div>
-          <button class="btn-primary" @click="redeemResult = null">确 定</button>
+    <section v-else-if="activeTab === 'history'" class="card panel">
+      <header class="bar">
+        <h2>积分明细</h2>
+        <span v-if="!loadingHistory && historyItems.length">本页收入 +{{ incomeTotal }}　支出 {{ expenseTotal }}</span>
+        <router-link to="/profile?tab=store">积分商城 ›</router-link>
+      </header>
+      <el-skeleton v-if="loadingHistory" animated :rows="4"/>
+      <button v-else-if="historyError" class="btn-secondary" @click="loadHistory()">明细加载失败，重试</button>
+      <template v-else>
+        <ScoreHistoryItem v-for="item in historyItems" :key="item.id" :item="item" />
+        <div class="blank" v-if="!historyItems.length">
+          <el-icon><Coin /></el-icon>暂无积分记录
+          <router-link class="btn-secondary" to="/execution">去执行台</router-link>
         </div>
+      </template>
+      <div v-if="historyPage > 1 || hasNextPage" class="pager">
+        <el-button round :disabled="loadingHistory || historyPage <= 1" @click="loadHistory(historyPage - 1)">上一页</el-button>
+        第 {{ historyPage }} 页
+        <el-button round :disabled="loadingHistory || !hasNextPage" @click="loadHistory(historyPage + 1)">下一页</el-button>
       </div>
-    </Teleport>
+    </section>
+    <section v-else-if="activeTab === 'store'" class="card panel">
+      <header class="bar">
+        <h2>可用积分　<b>{{ availableScore ?? '—' }}</b></h2>
+        <button v-if="availableScore === null && !loading" class="btn-secondary" @click="loadProfile">重新获取余额</button>
+        <router-link to="/profile?tab=history">积分明细 ›</router-link>
+      </header>
+      <el-skeleton v-if="loadingStore" animated :rows="4"/>
+      <button v-else-if="storeError" class="btn-secondary" @click="loadStore()">商品加载失败，重试</button>
+      <template v-else>
+        <div class="store-grid" v-if="storeProducts.length">
+          <ScoreStoreCard v-for="product in storeProducts" :key="product.id"
+            :product="product" :userScore="availableScore" :busy="redeeming" @redeem="handleRedeem" />
+        </div>
+        <div v-else class="blank"><el-icon><Present /></el-icon>暂无可兑换商品</div>
+        <el-pagination v-if="storeTotal > storeSize" class="pager" layout="prev,pager,next" :total="storeTotal"
+          :page-size="storeSize" :current-page="storePage" @current-change="loadStore"/>
+      </template>
+    </section>
+    <el-skeleton v-else-if="loading" class="card panel" animated :rows="5"/>
+    <div v-else-if="!profile" class="card panel blank">
+      暂时无法读取成长档案
+      <button class="btn-secondary" @click="loadProfile">重新加载</button>
+    </div>
+    <section v-else-if="activeTab === 'badges'" class="card panel">
+      <BadgeWall :badges="profile.badges" @badge-click="selectedBadge = $event" />
+    </section>
+    <div v-else-if="activeTab === 'growth'" class="columns">
+      <LevelProgress
+        :username="username" :level="profile.level" :exp="profile.exp" :expToNext="profile.expToNext"
+        :rank="profile.rank" :rankName="profile.rankName" :totalScore="profile.totalScore"
+        :streakDays="profile.streakDays" :badgeCount="profile.unlockedBadges" :totalBadgeCount="profile.totalBadges"
+      />
+      <GrowthPanel show-teams/>
+    </div>
+    <template v-else>
+      <ProfileOverview :username="username" :profile="profile" :balance="availableScore"
+        :space="authStore.currentOrg?.name || '个人空间'" />
+      <div class="columns overview">
+        <RecentActivity :activities="profile.recentHistory" />
+        <GrowthPanel />
+      </div>
+    </template>
+    <BadgeModal v-if="selectedBadge" :badge="selectedBadge" @close="selectedBadge = null"/>
   </div>
 </template>
 
@@ -247,13 +124,16 @@
  * - 积分明细、积分商城
  * - 账号与通知设置
  */
-import { ref, onMounted, onUnmounted, computed, reactive, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ref, onUnmounted, computed, reactive, watch } from 'vue'
+import GrowthPanel from '@/components/gamification/GrowthPanel.vue'
+import { useRoute, useRouter } from 'vue-router'
+import { Coin, Present } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
-import request from '@/api'
+import NotificationSettings from './NotificationSettings.vue'
 import {
   gamificationApi,
-  type GamificationProfile, type Badge, type StoreProduct, type ScoreHistory, type RedeemResult
+  type GamificationProfile, type Badge, type StoreProduct, type ScoreHistory
 } from '@/api/gamification'
 import { sendSmsCode, updatePassword, updatePhone, updateProfile } from '@/api/auth'
 
@@ -267,207 +147,139 @@ import ScoreHistoryItem from '@/components/gamification/ScoreHistoryItem.vue'
 import ScoreStoreCard from '@/components/gamification/ScoreStoreCard.vue'
 
 const HISTORY_PAGE_SIZE = 20
-
+const storeSize = 12
 const authStore = useAuthStore()
-
 const tabs = [
-  { key: 'overview', label: '概览', icon: '👤' },
-  { key: 'badges', label: '徽章墙', icon: '🏅' },
-  { key: 'growth', label: '成长', icon: '📈' },
-  { key: 'history', label: '积分明细', icon: '💰' },
-  { key: 'store', label: '积分商城', icon: '🎁' },
-  { key: 'settings', label: '设置', icon: '⚙️' },
+  { key: 'overview', label: '概览' },
+  { key: 'badges', label: '徽章墙' },
+  { key: 'growth', label: '成长' },
+  { key: 'history', label: '积分明细' },
+  { key: 'store', label: '积分商城' },
+  { key: 'settings', label: '设置' },
 ]
-
-const activeTab = ref('overview')
+const route = useRoute()
+const router = useRouter()
+const activeTab = computed(() => tabs.find(t => t.key === route.query.tab)?.key || 'overview')
+const orgId = authStore.currentOrgId // Layout 在切换空间时重建页面
+const username = computed(() => authStore.userInfo?.username || '用户')
+const profile = ref<GamificationProfile | null>(null)
+const availableScore = ref<number | null>(null)
+const selectedBadge = ref<Badge | null>(null)
 const loading = ref(false)
 const loadingHistory = ref(false)
+const historyError = ref(false)
 const loadingStore = ref(false)
-
-/** 组织空间下展示该组织的积分档案，个人空间展示个人档案 */
-const orgId = computed(() => authStore.currentOrgId)
-const username = computed(() => authStore.userInfo?.username || '用户')
-
-const profile = ref<GamificationProfile | null>(null)
-const badges = ref<Badge[]>([])
+const storeError = ref(false)
+const redeeming = ref(false)
 const storeProducts = ref<StoreProduct[]>([])
+const storePage = ref(1)
+const storeTotal = ref(0)
 const historyItems = ref<ScoreHistory[]>([])
 const historyPage = ref(1)
 const hasNextPage = ref(false)
-/** 可用积分（可用于兑换），与累计积分 totalScore 不同 */
-const availableScore = ref(0)
-const selectedBadge = ref<Badge | null>(null)
-const redeemResult = ref<RedeemResult | null>(null)
-const redeemAmount = ref(0)
-
-// 当前已加载流水中的收支合计（后端不返回余额与月度统计）
-const incomeTotal = computed(() => historyItems.value.filter((h) => h.change > 0).reduce((sum, h) => sum + h.change, 0))
-const expenseTotal = computed(() => historyItems.value.filter((h) => h.change < 0).reduce((sum, h) => sum + Math.abs(h.change), 0))
+const incomeTotal = computed(() => historyItems.value.reduce((sum,h) => sum + Math.max(0,h.change),0))
+const expenseTotal = computed(() => historyItems.value.reduce((sum,h) => sum + Math.min(0,h.change),0))
 
 function switchTab(key: string) {
-  activeTab.value = key
-  if (key === 'store') loadStore()
+  router.push({ query: { ...route.query, tab: key === 'overview' ? undefined : key } })
 }
 
 async function loadProfile() {
+  if (loading.value) return
   loading.value = true
-  try {
-    const [profileData, scoreRes] = await Promise.all([
-      gamificationApi.getProfile(orgId.value),
-      gamificationApi.getScore(orgId.value),
-    ])
-    profile.value = profileData
-    availableScore.value = scoreRes.code === 200 && scoreRes.data ? Number(scoreRes.data.balance ?? 0) : 0
-  } catch {
-    ElMessage.error('加载个人中心失败')
-  } finally {
-    loading.value = false
-  }
+  const [stats, wallet] = await Promise.all([
+    gamificationApi.getProfile(orgId).catch(() => null),
+    gamificationApi.getScore(orgId).catch(() => null),
+  ])
+  profile.value = stats
+  availableScore.value = wallet?.code === 200 ? wallet.data?.balance ?? null : null
+  loading.value = false
 }
 
-async function loadBadges() {
-  try {
-    badges.value = await gamificationApi.getBadges()
-  } catch {
-    ElMessage.error('加载徽章失败')
-  }
-}
-
-async function loadHistory() {
+async function loadHistory(page = historyPage.value) {
+  if (loadingHistory.value) return
   loadingHistory.value = true
+  historyError.value = false
   try {
-    const list = await gamificationApi.getScoreHistory(orgId.value, historyPage.value, HISTORY_PAGE_SIZE)
+    const list = await gamificationApi.getScoreHistory(orgId, page, HISTORY_PAGE_SIZE)
+    if (page > 1 && !list.length) {
+      hasNextPage.value = false
+      ElMessage.info('已到最后一页')
+      return
+    }
     historyItems.value = list
-    // 后端不返回总数：返回整页说明可能还有下一页
+    historyPage.value = page
     hasNextPage.value = list.length === HISTORY_PAGE_SIZE
   } catch {
-    ElMessage.error('加载积分历史失败')
+    historyError.value = true
   } finally {
     loadingHistory.value = false
   }
 }
 
-function prevHistory() {
-  if (historyPage.value <= 1) return
-  historyPage.value -= 1
-  loadHistory()
-}
-
-function nextHistory() {
-  if (!hasNextPage.value) return
-  historyPage.value += 1
-  loadHistory()
-}
-
-async function loadStore() {
+async function loadStore(page = storePage.value) {
+  if (loadingStore.value) return
   loadingStore.value = true
+  storeError.value = false
   try {
-    const page = await gamificationApi.getStore(1, 50)
-    storeProducts.value = page.records
+    const result = await gamificationApi.getStore(page, storeSize)
+    storeProducts.value = result.records
+    storePage.value = page
+    storeTotal.value = result.total
   } catch {
-    ElMessage.error('加载商城失败')
+    storeError.value = true
   } finally {
     loadingStore.value = false
   }
 }
 
-function openBadgeModal(badge: Badge) {
-  selectedBadge.value = badge
-}
-
 async function handleRedeem(product: StoreProduct) {
+  if (redeeming.value || availableScore.value === null) return
+  redeeming.value = true
   try {
-    const result = await gamificationApi.redeem(product.id, orgId.value)
+    const confirmed = await ElMessageBox.confirm(
+      '将使用 ' + product.price + ' 积分兑换「' + product.name + '」，兑换后剩余 ' + (availableScore.value - product.price) + ' 积分。',
+      '确认兑换', { confirmButtonText: '确认兑换', cancelButtonText: '取消' }
+    ).catch(() => false)
+    if (!confirmed) return
+    const result = await gamificationApi.redeem(product.id, orgId)
     if (!result.success) {
       ElMessage.error(result.message)
       return
     }
-    redeemAmount.value = product.price
-    redeemResult.value = result
-    await loadProfile()
-    await loadStore()
+    availableScore.value = result.remainingScore ?? null
+    ElMessage.success(result.message + '，剩余 ' + availableScore.value + ' 积分')
+    await Promise.all([loadProfile(),loadStore()])
+    if (activeTab.value === 'history') await loadHistory(1)
   } catch {
     ElMessage.error('兑换失败，请重试')
+  } finally {
+    redeeming.value = false
   }
 }
 
-function rpStyle(i: number) {
-  const angle = (i / 8) * 360
-  const r = 70 + Math.random() * 30
-  const x = Math.cos((angle * Math.PI) / 180) * r
-  const y = Math.sin((angle * Math.PI) / 180) * r
-  return { transform: `translate(${x}px, ${y}px)`, animationDelay: `${(i / 8) * 0.4}s` }
-}
+watch(activeTab, tab => {
+  selectedBadge.value = null
+  if (tab === 'settings') return
+  if (tab === 'history') { loadHistory(1); return }
+  if (!profile.value || (tab === 'store' && availableScore.value === null)) loadProfile()
+  if (tab === 'store') loadStore()
+}, { immediate: true })
 
 // ---------- 设置 ----------
 
 const settingsForm = reactive({
-  username: '',
+  username: authStore.userInfo?.username || '',
   oldPassword: '',
   newPassword: '',
   confirmPassword: '',
   phone: '',
   code: '',
 })
-const originalPhone = ref('')
+const originalPhone = ref(authStore.userInfo?.phone || '')
 const sendingCode = ref(false)
 const codeCountdown = ref(0)
 let countdownTimer: ReturnType<typeof setInterval> | null = null
-
-const notifForm = reactive({
-  platform: 'feishu',
-  webhookUrl: '',
-  secret: '',
-  botName: '',
-  webhookEnabled: false,
-  email: '',
-  emailEnabled: false,
-  // 通知类型订阅（4.8）：勾选的类型才会推送到 Webhook / 邮箱；全不勾 = 订阅全部
-  triggerTypes: [] as string[],
-})
-
-const NOTIF_TYPE_OPTIONS = [
-  { key: 'execution_assigned', label: '任务派发' },
-  { key: 'execution_overdue', label: '任务逾期' },
-  { key: 'exception_reported', label: '异常上报' },
-  { key: 'sop_review_requested', label: '审核申请' },
-  { key: 'schedule_triggered', label: '定时提醒' },
-]
-
-async function loadSettings() {
-  try {
-    const userRes: any = await request.get('/auth/me')
-    if (userRes.code === 200 && userRes.data) {
-      settingsForm.username = userRes.data.username || ''
-      settingsForm.phone = userRes.data.phone || ''
-      originalPhone.value = userRes.data.phone || ''
-    }
-  } catch (e) {
-    console.error('[ProfileView] fetchProfile user info failed:', e)
-  }
-  try {
-    const notifRes: any = await request.get('/notification-config')
-    if (notifRes.code === 200 && notifRes.data) {
-      const c = notifRes.data
-      notifForm.platform = c.platform || 'feishu'
-      notifForm.webhookUrl = c.webhookUrl || ''
-      notifForm.secret = c.secret || ''
-      notifForm.botName = c.botName || ''
-      notifForm.webhookEnabled = !!c.enabled
-      notifForm.email = c.email || ''
-      notifForm.emailEnabled = !!c.enabled && !!c.email
-      // 解析类型订阅（JSON 数组；空 / 异常 = 全部）
-      try {
-        const types = c.triggerConfig ? JSON.parse(c.triggerConfig) : []
-        notifForm.triggerTypes = Array.isArray(types) ? types : []
-      } catch {
-        notifForm.triggerTypes = []
-      }
-    }
-  } catch (e) {
-    console.error('[ProfileView] fetchProfile notification config failed:', e)
-  }
-}
 
 async function saveProfile() {
   if (!settingsForm.username.trim()) return ElMessage.warning('用户名不能为空')
@@ -539,213 +351,34 @@ async function savePhone() {
   } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '更新失败') }
 }
 
-async function saveWebhook() {
-  if (!notifForm.webhookUrl) return ElMessage.warning('请填写 Webhook URL')
-  try {
-    const res: any = await request.post('/notification-config/save', {
-      platform: notifForm.platform,
-      webhookUrl: notifForm.webhookUrl,
-      secret: notifForm.secret || null,
-      botName: notifForm.botName || null,
-      triggerConfig: JSON.stringify(notifForm.triggerTypes),
-    })
-    if (res.code === 200) ElMessage.success('Webhook 已保存')
-    else ElMessage.error(res.message || '保存失败')
-  } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '保存失败') }
-}
-
-async function saveEmail() {
-  if (notifForm.email && !notifForm.email.match(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)) return ElMessage.warning('邮箱格式不正确')
-  try {
-    const res: any = await request.post('/notification-config/save', {
-      platform: notifForm.platform,
-      webhookUrl: notifForm.webhookUrl || null,
-      secret: notifForm.secret || null,
-      botName: notifForm.botName || null,
-      email: notifForm.email,
-      triggerConfig: JSON.stringify(notifForm.triggerTypes),
-    })
-    if (res.code === 200) ElMessage.success('邮箱已保存')
-    else ElMessage.error(res.message || '保存失败')
-  } catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : '保存失败') }
-}
-
-onMounted(async () => {
-  authStore.token && authStore.fetchMe()
-  await loadProfile()
-  loadBadges()
-  loadHistory()
-  loadSettings()
-})
-
 onUnmounted(() => {
   if (countdownTimer) clearInterval(countdownTimer)
 })
 
-// 切换组织空间后重新加载积分数据
-watch(orgId, () => {
-  historyPage.value = 1
-  loadProfile()
-  loadHistory()
-})
 </script>
 
-
 <style scoped>
-.profile-page {
-  padding: 0;
-}
-.page-header {
-  display: flex; align-items: center; justify-content: space-between;
-  margin-bottom: 24px; flex-wrap: wrap; gap: 12px;
-}
-.page-header h1 {
-  font-size: var(--font-size-4xl); font-weight: 700; color: var(--color-text-primary);
-}
-.page-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
-.tab-btn {
-  padding: 7px 14px; background: var(--color-bg-elevated); border: 1px solid var(--color-border);
-  color: var(--color-text-secondary); border-radius: var(--radius-md); cursor: pointer; font-size: var(--font-size-sm);
-  transition: var(--transition-normal); white-space: nowrap;
-}
-.tab-btn:hover { background: var(--color-bg-surface); color: var(--color-text-primary); }
-.tab-btn.active {
-  background: var(--color-primary); border-color: var(--color-primary); color: white;
-  font-weight: 600;
-}
-.loading-state {
-  display: flex; flex-direction: column; align-items: center;
-  justify-content: center; padding: 60px; color: var(--color-text-secondary); gap: 16px;
-}
-.loading-spinner {
-  width: 36px; height: 36px; border: 3px solid var(--color-border);
-  border-top-color: var(--color-primary); border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-@keyframes spin { to { transform: rotate(360deg); } }
-
-/* history */
-.history-header {
-  display: flex; align-items: center; justify-content: space-between;
-  margin-bottom: 16px; flex-wrap: wrap; gap: 10px;
-}
-.history-stats { display: flex; gap: 10px; }
-.stat-chip {
-  font-size: var(--font-size-sm); padding: 4px 12px; border-radius: 20px;
-  font-weight: 600;
-}
-.stat-chip.income { background: rgba(74, 222, 128, 0.1); color: #4ade80; }
-.stat-chip.expense { background: rgba(255, 107, 107, 0.1); color: #ff6b6b; }
-.history-pager { display: flex; align-items: center; gap: 10px; font-size: var(--font-size-sm); color: var(--color-text-secondary); }
-.pager-btn {
-  width: 28px; height: 28px; border-radius: var(--radius-sm);
-  background: var(--color-bg-elevated); border: 1px solid var(--color-border);
-  color: var(--color-text-secondary); cursor: pointer; transition: var(--transition-normal);
-}
-.pager-btn:hover:not(:disabled) { background: var(--color-bg-surface); color: var(--color-text-primary); }
-.pager-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-
-/* store */
-.store-header {
-  display: flex; align-items: center; justify-content: space-between;
-  margin-bottom: var(--space-xl); flex-wrap: wrap; gap: 12px;
-}
-.store-score { font-size: var(--font-size-base); color: var(--color-text-secondary); }
-.store-score strong { color: var(--color-primary); font-size: var(--font-size-xl); font-family: 'DIN Alternate', monospace; }
-.store-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
-.cat-btn {
-  padding: 6px 12px; background: var(--color-bg-elevated); border: 1px solid var(--color-border);
-  color: var(--color-text-secondary); border-radius: var(--radius-full); cursor: pointer; font-size: var(--font-size-sm);
-  transition: var(--transition-normal);
-}
-.cat-btn:hover { background: var(--color-bg-surface); color: var(--color-text-primary); }
-.cat-btn.active { background: var(--color-gold-subtle); border-color: var(--color-primary); color: var(--color-primary); }
-.store-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 16px;
-}
-
-/* growth tips */
-.growth-tips { margin-top: var(--space-2xl); }
-.tips-title {
-  font-size: var(--font-size-sm); font-weight: 600; color: var(--color-text-secondary);
-  margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.5px;
-}
-.tips-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
-.tip-card {
-  background: var(--color-bg-elevated); border: 1px solid var(--color-border); border-radius: var(--radius-md);
-  padding: 14px; font-size: var(--font-size-sm); color: var(--color-text-secondary); line-height: 1.6;
-}
-.tip-card strong { color: var(--color-primary); }
-
-/* Redeem modal */
-.modal-overlay {
-  position: fixed; inset: 0; background: rgba(0, 0, 0, 0.8);
-  display: flex; align-items: center; justify-content: center;
-  z-index: 1000; animation: fadeIn 0.2s ease;
-}
-@keyframes fadeIn { from { opacity: 0 } to { opacity: 1 } }
-.redeem-modal {
-  width: 360px; max-width: 90vw; background: var(--color-bg-elevated);
-  border-radius: var(--radius-lg); padding: 36px 28px; text-align: center;
-  animation: scaleIn 0.25s ease; border: 1px solid var(--color-border);
-  position: relative; overflow: hidden;
-}
-@keyframes scaleIn { from { transform: scale(0.85); opacity: 0 } to { transform: scale(1); opacity: 1 } }
-.redeem-particles {
-  position: absolute; top: 50%; left: 50%;
-  transform: translate(-50%, -50%); pointer-events: none;
-}
-.rp {
-  position: absolute; animation: rp-float 1.5s ease-out infinite;
-  opacity: 0; font-size: var(--font-size-sm);
-}
-@keyframes rp-float {
-  0% { opacity: 0; transform: translate(0, 0) scale(0); }
-  20% { opacity: 1; }
-  100% { opacity: 0; transform: var(--tx) var(--ty) scale(1); }
-}
-.redeem-icon { font-size: 56px; margin-bottom: 12px; }
-.redeem-modal h2 { font-size: var(--font-size-3xl); color: var(--color-gold); margin-bottom: 16px; }
-.redeem-product {
-  display: flex; flex-direction: column; align-items: center;
-  gap: 6px; margin-bottom: 12px;
-}
-.redeem-icon-sm { font-size: 28px; }
-.redeem-duration { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
-.redeem-balance {
-  display: flex; justify-content: center; gap: 16px;
-  font-size: var(--font-size-base); color: var(--color-text-secondary); margin-bottom: 24px;
-}
-.redeem-balance span:first-child { color: #ff6b6b; font-weight: 700; }
-.redeem-balance span:last-child { color: #4ade80; font-weight: 700; }
-.btn-primary {
-  padding: 10px 32px; background: var(--color-primary); color: white;
-  border: none; border-radius: var(--radius-md); font-size: var(--font-size-base);
-  font-weight: 600; cursor: pointer; transition: var(--transition-normal);
-}
-.btn-primary:hover { background: #4a6fee; }
-
-.empty-state {
-  text-align: center; padding: 48px; color: var(--color-text-secondary);
-}
-.empty-state span { font-size: 40px; display: block; margin-bottom: 8px; }
-.empty-state p { font-size: var(--font-size-base); }
-
-@media (max-width: 768px) {
-  .sidebar { display: none; }
-  .main-content { padding: 16px; }
-  .page-header { flex-direction: column; align-items: flex-start; }
-  .store-grid { grid-template-columns: repeat(2, 1fr); }
-}
-
+.columns {display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:22px}
+.overview {margin-top:22px}
+.settings {align-items:start}
+.panel {padding:26px}
+.page-tabs button {font-size:14px;white-space:nowrap}
+.bar,.pager {display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.bar {margin-bottom:16px}
+.bar h2 {font-size:18px}
+.bar b,.bar a {color:var(--color-primary)}
+.bar a {margin-left:auto}
+.bar span,.pager {color:var(--color-text-secondary);font-size:14px}
+.pager {margin-top:22px;justify-content:center}
+.blank {display:flex;flex-direction:column;align-items:center;gap:18px;padding:54px 10px;color:var(--color-text-secondary)}
+.blank .el-icon {font-size:36px;color:var(--color-primary)}
+.store-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(190px,100%),1fr));gap:16px}
 /* Settings */
 .settings-card {
   background: var(--color-bg-elevated); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: 24px;
 }
 .settings-title {
-  font-size: var(--font-size-xl); font-weight: 700; color: var(--color-text-primary); margin-bottom: var(--space-xl);
+  font-size:20px;display:flex;align-items:center;min-height:40px;margin-bottom:18px;
 }
 .settings-group { margin-bottom: var(--space-xl); }
 .settings-group:last-child { margin-bottom: 0; }
@@ -754,7 +387,7 @@ watch(orgId, () => {
 }
 .settings-input {
   width: 100%; height: 40px; padding: 0 14px;
-  background: var(--color-bg-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md);
+  background: var(--color-bg-base); border: 1px solid var(--color-border); border-radius: 12px;
   color: var(--color-text-primary); font-size: var(--font-size-base); outline: none; box-sizing: border-box;
   transition: border-color var(--transition-normal);
 }
@@ -765,24 +398,18 @@ select.settings-input option { background: var(--color-bg-elevated); color: var(
 .settings-row { display: flex; gap: 10px; }
 .settings-row .settings-input { flex: 1; }
 .settings-btn {
-  height: 40px; padding: 0 20px; background: var(--color-primary); color: white;
-  border: none; border-radius: var(--radius-md); font-size: var(--font-size-base); font-weight: 600;
+  height: 40px; padding: 0 20px; background: #0769df; color: white;
+  border: none; border-radius: 24px; font-size: var(--font-size-base); font-weight: 600;
   cursor: pointer; transition: var(--transition-normal); white-space: nowrap;
 }
 .settings-btn:hover { background: #4a6fee; }
-.settings-divider { height: 1px; background: var(--color-border); margin: var(--space-xl) 0; }
-.settings-toggle-row { display: flex; align-items: center; justify-content: space-between; }
-.settings-toggle {
-  width: 44px; height: 24px; border-radius: 12px;
-  background: var(--color-border); border: none; cursor: pointer; position: relative;
-  transition: var(--transition-normal);
+
+.settings-hint {margin-top:8px;color:var(--color-text-secondary);font-size:13px}
+.settings-input {min-width:0}
+@media(max-width:960px){.columns{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){
+  .panel,.settings-card{padding:18px}
+  #app .page-container .profile-page .page-tabs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%}
+  #app .page-container .profile-page .page-tabs button {padding:8px 2px}
 }
-.settings-toggle.active { background: var(--color-success); }
-.settings-toggle-dot {
-  width: 18px; height: 18px; background: #fff; border-radius: 50%;
-  position: absolute; top: 3px; left: 3px; transition: left var(--transition-normal);
-  box-shadow: 0 1px 3px rgba(0,0,0,0.2);
-}
-.settings-toggle.active .settings-toggle-dot { left: 23px; }
-.settings-hint { margin: 8px 0 0; font-size: var(--font-size-xs); color: var(--color-text-light-muted); }
 </style>

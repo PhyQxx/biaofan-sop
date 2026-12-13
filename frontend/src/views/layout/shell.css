@@ -1,0 +1,39 @@
+.shell {max-width:1460px; margin:auto; padding:0 4% 48px; min-height:100vh}
+.mast,.dock,.brand,.tools,.dock a,.mast button,.admin-menu a,.matches button {display:flex; align-items:center; gap:8px}
+.mast {justify-content:space-between; padding:18px 0 26px; gap:16px; white-space:nowrap}
+.brand {font-size:19px; font-weight:750; letter-spacing:-.7px}
+.mast button,.matches button {border:0; color:inherit; font:inherit; background:none}
+.dock,.console .mast {background:var(--frost); backdrop-filter:blur(20px) saturate(160%); border:1px solid var(--rim); box-shadow:var(--shadow-sm)}
+.dock {padding:5px; border-radius:40px; gap:3px; color:var(--color-text-secondary)}
+.dock a,.dock button,.admin-menu a,.matches button {padding:10px 14px; border-radius:28px; font-weight:550; line-height:20px}
+.mast .el-icon {font-size:18px; vertical-align:middle}
+.mast .el-dropdown {color:inherit}
+.tools {gap:15px}
+.tools button {min-height:34px}
+.tools .avatar {border-radius:50%; width:34px; justify-content:center; color:white; background:linear-gradient(140deg,#8199bb,#364b6e); font-weight:bold}
+.tools .space {background:var(--frost); padding:0 12px; border-radius:24px}
+.space span {max-width:110px; text-overflow:ellipsis; overflow:hidden}
+.dock .selected,.admin-menu .selected {color:var(--color-primary); background:var(--color-bg-elevated); box-shadow:var(--shadow-sm)}
+.dock a:hover,.dock button:hover,.admin-menu a:hover,.matches button:hover {color:var(--color-primary);background:var(--color-primary-light)}
+.console {display:grid; max-width:none; grid-template-columns:210px minmax(0,1fr); padding:16px; gap:24px}
+.console .mast {position:sticky;top:16px;height:calc(100vh - 32px); border-radius:24px; flex-direction:column; align-items:stretch; padding:24px 12px; overflow:auto}
+.console .brand {padding-left:10px}
+.admin-menu {flex:1;display:flex;flex-direction:column;gap:4px}
+.admin-menu strong {font-size:12px;color:var(--color-text-muted);padding:16px}
+.console .tools {justify-content:space-around}
+.page-container {min-width:0}
+.console .page-container {padding:18px 10px 24px 0}
+.lookup {font-size:16px;width:100%;padding:12px;border-radius:12px;border:1px solid var(--color-border);background:var(--color-bg-base)}
+.matches {max-height:45vh;overflow:auto;margin-top:10px}
+.matches button {width:100%;justify-content:space-between}
+@media(max-width:1220px){.dock a,.dock button{padding:9px 11px}.dock .el-icon{display:none}.shell:not(.console){padding-inline:2.5%}}
+@media(max-width:1030px){
+  .mast {flex-wrap:wrap;padding-block:12px 18px}
+  .dock,.admin-menu {order:3;width:100%;overflow:auto;flex-direction:row;flex:auto;justify-content:safe center}
+  .console {display:block;padding:10px}
+  .console .mast {position:static;height:auto;flex-direction:row;padding:14px}
+  .admin-menu strong{display:none}
+  .console .page-container{padding-right:0}
+}
+@media(max-width:580px){.tools{gap:9px}.mast{gap:10px}.brand{font-size:16px}.brand img{width:26px;height:26px}.space span{max-width:65px}.dock a,.dock button{padding:9px}.tools .space{padding-inline:6px}}
+

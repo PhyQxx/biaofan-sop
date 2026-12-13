@@ -1,5 +1,5 @@
 <template>
-  <div
+  <button type="button"
     class="badge-card"
     :class="{
       'badge-unlocked': badge.unlocked,
@@ -9,13 +9,15 @@
     @click="$emit('click')"
   >
     <div class="badge-icon-wrap">
-      <span class="badge-icon">{{ badge.unlocked ? badge.icon : '❓' }}</span>
+      <span v-if="badge.icon" class="badge-icon">{{ badge.icon }}</span>
+      <el-icon v-else class="badge-icon"><Medal /></el-icon>
     </div>
     <div class="badge-name">{{ badge.name }}</div>
     <div class="badge-date" v-if="badge.unlocked">已解锁</div>
     <div class="badge-date" v-else-if="badge.progress !== undefined">
       {{ badge.progress }}/{{ badge.target }}
     </div>
+    <div v-else class="badge-date">未解锁</div>
     <div class="badge-progress-bar" v-if="!badge.unlocked && badge.progress !== undefined">
       <div
         class="badge-progress-fill"
@@ -23,7 +25,7 @@
       ></div>
     </div>
     <div class="badge-rarity-line" :class="`rarity-line-${badge.rarity}`"></div>
-  </div>
+  </button>
 </template>
 
 <script setup lang="ts">
@@ -34,6 +36,7 @@
  * - 展示单个徽章（图标、名称、描述、是否已获得）
  * - 已获得 vs 未获得（灰色）样式区分
  */
+import { Medal } from '@element-plus/icons-vue'
 import type { Badge } from '@/api/gamification'
 
 defineProps<{ badge: Badge }>()
@@ -43,7 +46,7 @@ defineEmits<{ click: [] }>()
 
 <style scoped>
 .badge-card {
-  width: 120px;
+  width: 100%;
   height: 160px;
   background: var(--color-bg-elevated);
   border-radius: var(--radius-lg);
@@ -75,8 +78,8 @@ defineEmits<{ click: [] }>()
   box-shadow: 0 8px 24px rgba(91, 127, 255, 0.3);
 }
 .badge-locked {
-  border: 2px dashed var(--color-border);
-  opacity: 0.7;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-base);
 }
 .badge-locked:hover {
   opacity: 0.9;
@@ -93,7 +96,7 @@ defineEmits<{ click: [] }>()
 .badge-unlocked.rarity-bronze .badge-icon-wrap { background: rgba(205, 127, 50, 0.15); }
 .badge-unlocked.rarity-silver .badge-icon-wrap { background: rgba(192, 192, 192, 0.15); }
 .badge-unlocked.rarity-gold .badge-icon-wrap { background: var(--color-gold-subtle); }
-.badge-locked .badge-icon-wrap { background: rgba(45, 51, 72, 0.5); }
+.badge-locked .badge-icon-wrap { background: var(--color-primary-light);color:var(--color-primary);filter:grayscale(.65); }
 .badge-icon {
   font-size: 28px;
   line-height: 1;

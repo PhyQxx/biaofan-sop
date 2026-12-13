@@ -17,15 +17,14 @@
           <div class="rank-glow" v-if="currentRank === r.id"></div>
         </div>
         <div class="rank-node-name">{{ r.name }}</div>
-        <div class="rank-node-exp" v-if="rankIndex >= i">{{ r.threshold }} EXP</div>
-        <div class="rank-node-exp" v-else>? EXP</div>
+        <div class="rank-node-exp" v-if="currentRank === r.id">当前段位</div>
       </div>
       <div class="rank-line">
         <div class="rank-line-fill" :style="{ width: lineProgress }"></div>
       </div>
     </div>
     <div class="rank-tip" v-if="nextRank">
-      <span>距离 {{ nextRank.name }} 还需 {{ expToNext }} EXP</span>
+      <span>下一段位 · {{ nextRank.name }}</span>
     </div>
   </div>
 </template>
@@ -42,29 +41,20 @@ import { computed } from 'vue'
 
 const props = defineProps<{
   currentRank: string
-  currentExp: number
-  expToNext: number
 }>()
 
 const ranks = [
-  { id: 'bronze', name: '青铜', emoji: '🥉', threshold: 0 },
-  { id: 'silver', name: '白银', emoji: '🥈', threshold: 1000 },
-  { id: 'gold', name: '黄金', emoji: '🥇', threshold: 3000 },
-  { id: 'diamond', name: '钻石', emoji: '💎', threshold: 7000 },
-  { id: 'king', name: '王者', emoji: '👑', threshold: 15000 },
+  { id: 'bronze', name: '青铜', emoji: '🥉' },
+  { id: 'silver', name: '白银', emoji: '🥈' },
+  { id: 'gold', name: '黄金', emoji: '🥇' },
+  { id: 'diamond', name: '钻石', emoji: '💎' },
+  { id: 'king', name: '王者', emoji: '👑' },
 ]
 
 const rankIndex = computed(() => ranks.findIndex((r) => r.id === props.currentRank))
 const nextRank = computed(() => ranks[rankIndex.value + 1] || null)
 
-const lineProgress = computed(() => {
-  if (rankIndex.value >= ranks.length - 1) return '100%'
-  const current = ranks[rankIndex.value]
-  const next = ranks[rankIndex.value + 1]
-  const range = next.threshold - current.threshold
-  const progress = props.currentExp - current.threshold
-  return `${Math.min(100, (progress / range) * 100)}%`
-})
+const lineProgress = computed(() => Math.max(0, rankIndex.value) * 100 / (ranks.length - 1) + '%')
 </script>
 
 <style scoped>
@@ -87,8 +77,8 @@ const lineProgress = computed(() => {
 .rank-line {
   position: absolute;
   top: 20px;
-  left: 24px;
-  right: 24px;
+  left: 10%;
+  right: 10%;
   height: 4px;
   background: var(--color-border);
   border-radius: 2px;
@@ -96,7 +86,7 @@ const lineProgress = computed(() => {
 }
 .rank-line-fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--color-bronze), var(--color-silver), var(--color-gold), #b9f2ff, #ff6b35);
+  background: var(--color-primary);
   border-radius: 2px;
   transition: width 0.8s ease-out;
 }
@@ -121,8 +111,9 @@ const lineProgress = computed(() => {
   border: 3px solid var(--color-border);
   transition: all 0.3s;
 }
-.rank-locked .rank-circle { opacity: 0.4; }
-.rank-active .rank-circle { background: var(--color-primary-subtle); border-color: var(--color-primary); }
+.rank-locked .rank-circle { background: var(--color-bg-base); }
+.rank-locked .rank-node-emoji { opacity:.5 }
+.rank-active .rank-circle { background: var(--color-primary-light); border-color: var(--color-primary); }
 .rank-current .rank-circle {
   border-color: var(--color-gold);
   box-shadow: 0 0 16px rgba(255, 215, 0, 0.5);

@@ -1,8 +1,8 @@
 <template>
   <div class="org-join-page">
     <div class="page-header">
-      <h2 class="page-title">🏢 加入或创建组织</h2>
-      <p class="page-desc">加入团队，与同事协作管理标准操作流程</p>
+      <h2 class="page-title">加入或创建组织</h2>
+      <p class="page-desc">使用邀请码加入现有团队，或创建自己的组织。</p>
     </div>
 
     <div class="org-actions-row">
@@ -13,7 +13,7 @@
         <p>输入组织管理员提供的 8 位邀请码</p>
         <div class="form-group">
           <input 
-            v-model="inviteCode" 
+            v-model.trim="inviteCode" aria-label="组织邀请码"
             class="form-input" 
             placeholder="例如: ABC12345" 
             maxlength="12"
@@ -85,7 +85,7 @@
             </div>
           </div>
           <div class="org-actions">
-            <button class="btn-text" @click="handleManage(org.id)">管理</button>
+            <button class="btn-text" @click="handleManage(org.id)">组织详情</button>
             <button class="btn-secondary btn-sm" @click="handleSwitch(org.id)">进入空间</button>
           </div>
         </div>

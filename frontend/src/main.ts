@@ -22,6 +22,7 @@ import router from './router'
 import { createPinia } from 'pinia'
 // 引入全局样式（设计令牌 + CSS reset）
 import './style.css'
+import './assets/theme.css'
 // 引入共享动画
 import './assets/animations.css'
 // 引入根组件 App.vue

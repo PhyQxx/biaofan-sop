@@ -2,8 +2,8 @@
   <div class="org-manage-page" v-if="org">
     <div class="page-header">
       <div class="header-left">
-        <button class="btn-back" @click="router.back()">←</button>
-        <h2 class="page-title">⚙️ {{ org.name }} 管理</h2>
+        <button class="btn-back" aria-label="返回" @click="router.back()">←</button>
+        <h2 class="page-title">{{ org.name }} · {{ canManageOrg ? '组织管理' : '组织信息' }}</h2>
       </div>
       <div class="header-right">
         <button
@@ -11,7 +11,7 @@
           class="btn-leave"
           @click="handleLeave"
         >退出组织</button>
-        <button class="btn-primary" @click="handleRefreshInvite">🔄 刷新邀请码</button>
+        <button v-if="canManageOrg" class="btn-primary" @click="handleRefreshInvite">刷新邀请码</button>
       </div>
     </div>
 
@@ -148,7 +148,7 @@ const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 
-const orgId = computed(() => Number(route.query.id))
+const orgId = computed(() => Number(route.query.id || authStore.currentOrgId))
 const org = computed(() => authStore.userOrganizations.find(o => o.id === orgId.value))
 const members = ref<OrgMember[]>([])
 const tree = ref<Organization[]>([])
@@ -390,6 +390,7 @@ async function handleAddDepartment() {
 onMounted(() => {
   if (!org.value) {
     authStore.fetchMyOrgs().then(() => {
+      if (!org.value) { router.replace('/org/join'); return }
       fetchMembers()
       fetchTree()
       fetchJoinRequests()

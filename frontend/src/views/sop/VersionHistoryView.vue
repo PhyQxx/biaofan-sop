@@ -1,7 +1,7 @@
 <template>
   <div class="version-topbar">
-    <button class="btn-back" @click="router.push(`/sop/${sopId}/edit`)">← 返回</button>
-    <div class="topbar-title">版本历史</div>
+    <button class="btn-back" @click="router.push(`/sop/${sopId}/edit`)">← 编辑器</button>
+    <div class="topbar-title">版本历史 · 已选 {{ selectedIds.length }} / 2</div>
     <div class="topbar-right">
       <button
         class="btn-compare"
@@ -9,7 +9,7 @@
         :title="selectedIds.length === 2 ? '对比勾选的两个版本' : '先在下方勾选两个版本'"
         @click="compareSelected"
       >
-        {{ diffLoading ? '对比中...' : '对比选中版本' }}
+        {{ diffLoading ? '对比中...' : '版本对比' }}
       </button>
       <button class="btn-publish" @click="showPublishModal = true">发布新版本</button>
     </div>

@@ -2,9 +2,9 @@
   <div class="register-page">
     <div class="auth-card">
       <div class="auth-logo">
-        <div class="logo-icon">🚀</div>
+        <img src="/sail.svg" alt="标帆" width="48" height="48">
         <h1>注册账号</h1>
-        <p>开启你的 SOP 之旅</p>
+        <p>创建标帆 SOP 账号</p>
       </div>
 
       <div class="form-group">
@@ -19,7 +19,7 @@
         <label>手机号</label>
         <div class="input-wrap">
           <span class="input-icon">📱</span>
-          <input v-model="form.phone" class="form-input" placeholder="请输入手机号" type="tel" />
+          <input v-model="form.phone" autocomplete="tel" class="form-input" placeholder="请输入手机号" type="tel" />
         </div>
       </div>
 
@@ -44,7 +44,7 @@
         <label>密码</label>
         <div class="input-wrap">
           <span class="input-icon">🔒</span>
-          <input v-model="form.password" class="form-input" placeholder="请输入密码（至少6位）" type="password" />
+          <input v-model="form.password" autocomplete="new-password" class="form-input" placeholder="请输入密码（至少6位）" type="password" />
         </div>
       </div>
 

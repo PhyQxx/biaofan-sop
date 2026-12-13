@@ -3,7 +3,7 @@
     <!-- Topbar: Immersive Header -->
     <header class="exec-header">
       <div class="header-left">
-        <button class="btn-icon-back" @click="handleBack" title="退出执行">
+        <button class="btn-icon-back" @click="handleBack" title="退出执行" aria-label="退出执行">
           <span class="icon">✕</span>
         </button>
         <div class="sop-meta">
@@ -73,8 +73,8 @@
           <div class="finished-view" v-else-if="isCompleted">
             <div class="celebration">
               <div class="icon">🏆</div>
-              <h2>任务圆满完成！</h2>
-              <p>本次 SOP 执行已全部结束，数据已同步至组织中心。</p>
+              <h2>流程已完成</h2>
+              <p>已保存本次执行记录。</p>
             </div>
             <div class="stats-grid">
               <div class="stat-card">
@@ -87,10 +87,11 @@
               </div>
               <div class="stat-card success">
                 <span class="label">执行状态</span>
-                <span class="val">100% 合规</span>
+                <span class="val">已完成</span>
               </div>
             </div>
             <div class="action-row">
+              <router-link class="btn-secondary" to="/profile?tab=history">积分明细</router-link>
               <button class="btn-secondary" @click="router.push('/')">返回工作台</button>
               <button class="btn-primary" @click="router.push('/execution')">查看所有记录</button>
             </div>

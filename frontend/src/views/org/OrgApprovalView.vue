@@ -1,8 +1,8 @@
 <template>
   <div class="org-approval-page">
     <div class="page-header">
-      <h2 class="page-title">📝 SOP 审核中心</h2>
-      <p class="page-desc">审核组织成员提交的 SOP，确保流程标准与合规</p>
+      <h2 class="page-title">SOP 审核中心</h2>
+      <p class="page-desc">待审核 {{ pendingList.length }} 项 · 通过后将在组织内发布</p>
     </div>
 
     <div class="card" v-if="loading">
@@ -12,7 +12,7 @@
     <div v-else-if="pendingList.length === 0" class="card empty-card">
       <div class="empty-state">
         <span class="empty-icon">🎉</span>
-        <h3>暂无待审核申请</h3>
+        <h3>待审核事项已清空</h3>
         <p>组织内所有的 SOP 都已处理完毕</p>
       </div>
     </div>

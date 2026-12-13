@@ -2,7 +2,7 @@
   <div class="sop-library-page">
     <div class="page-header">
       <div>
-        <h1 class="page-title">SOP 标准库</h1>
+        <h1 class="page-title">SOP 库</h1>
         <p class="page-desc">{{ scopeLabel }} · 共 {{ total }} 个 SOP</p>
       </div>
       <div class="header-actions">
@@ -21,7 +21,7 @@
     <!-- 搜索与筛选 -->
     <div class="toolbar">
       <input
-        v-model="keyword"
+        v-model="keyword" type="search" aria-label="搜索 SOP" @search="reload"
         class="search-input"
         placeholder="搜索 SOP 标题或描述..."
         @keyup.enter="reload"
@@ -43,6 +43,8 @@
         <option value="rejected">已驳回</option>
       </select>
 
+      <button class="btn-secondary" @click="reload">搜索</button>
+      <button v-if="keyword || category || status" class="btn-secondary" @click="keyword = category = status = ''; reload()">清空筛选</button>
       <div class="view-toggle">
         <button class="toggle-btn" :class="{ active: viewMode === 'table' }" @click="viewMode = 'table'">列表</button>
         <button class="toggle-btn" :class="{ active: viewMode === 'grid' }" @click="viewMode = 'grid'">卡片</button>

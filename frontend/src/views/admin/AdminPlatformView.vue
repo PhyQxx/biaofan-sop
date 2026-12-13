@@ -1,11 +1,11 @@
 <template>
   <div class="admin-page">
     <div class="page-header">
-      <h2 class="page-title">📊 平台数据</h2>
+      <h2 class="page-title">平台数据</h2>
       <div class="toolbar">
-        <input v-model="keyword" class="search-input" placeholder="搜索组织名称..." @keyup.enter="reloadOrgs" />
-        <button class="btn-secondary" @click="reloadOrgs">搜索</button>
-        <select v-model="usageDays" class="filter-select" @change="loadAiUsage">
+        <input v-show="panel === 0" v-model="keyword" class="search-input" placeholder="搜索组织名称..." @keyup.enter="reloadOrgs" />
+        <button v-show="panel === 0" class="btn-secondary" @click="reloadOrgs">搜索</button>
+        <select v-show="panel === 1" v-model="usageDays" class="filter-select" @change="loadAiUsage">
           <option :value="7">AI 用量：近 7 天</option>
           <option :value="30">AI 用量：近 30 天</option>
           <option :value="90">AI 用量：近 90 天</option>
@@ -13,8 +13,11 @@
       </div>
     </div>
 
+    <nav class="admin-tabs" aria-label="平台数据视图">
+      <button v-for="(label,index) in ['组织列表','AI 用量','审计日志']" :key="label" :class="{active: panel === index}" @click="panel = index">{{ label }}</button>
+    </nav>
     <!-- 组织列表 -->
-    <div class="card">
+    <div v-show="panel === 0" class="card">
       <h3 class="section-title">组织列表（{{ orgTotal }}）</h3>
       <div v-if="loadingOrgs" class="loading-hint">加载中...</div>
       <div v-else-if="!orgs.length" class="empty-hint">暂无组织</div>
@@ -50,7 +53,7 @@
     </div>
 
     <!-- AI 用量 -->
-    <div class="card">
+    <div v-show="panel === 1" class="card">
       <h3 class="section-title">AI 调用用量（近 {{ usageDays }} 天，共 {{ usageTotal }} 次）</h3>
       <div v-if="loadingUsage" class="loading-hint">加载中...</div>
       <div v-else-if="!usageByDay.length" class="empty-hint">暂无调用记录</div>
@@ -81,7 +84,7 @@
     </div>
 
     <!-- 审计日志 -->
-    <div class="card">
+    <div v-show="panel === 2" class="card">
       <h3 class="section-title">管理员操作审计日志</h3>
       <div v-if="loadingAudit" class="loading-hint">加载中...</div>
       <div v-else-if="!auditLogs.length" class="empty-hint">暂无审计记录</div>
@@ -122,6 +125,7 @@ import request from '@/api'
 const PAGE_SIZE = 20
 
 // ---- 组织 ----
+const panel = ref(0)
 const keyword = ref('')
 const orgPage = ref(1)
 const orgPageSize = PAGE_SIZE

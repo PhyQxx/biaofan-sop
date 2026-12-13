@@ -1,17 +1,17 @@
 /**
  * Global Design Tokens & CSS Reset
- * 统一管理所有设计变量，支持明亮与暗黑主题切换（Enterprise Indigo-Cobalt + Slate）
+ * 统一管理所有设计变量，支持明亮与暗黑主题切换（海蓝与中性色）
  */
 
 /* ===== DESIGN TOKENS (LIGHT MODE - DEFAULT) ===== */
 :root {
   /* ===== PRIMARY BRAND ===== */
-  --color-primary: #4F46E5;
-  --color-primary-hover: #4338CA;
-  --color-primary-active: #3730A3;
-  --color-primary-subtle: rgba(79, 70, 229, 0.08);
-  --color-primary-border: rgba(79, 70, 229, 0.25);
-  --color-primary-light: #EEF2FF;
+  --color-primary: #0067dc;
+  --color-primary-hover: #0057bd;
+  --color-primary-active: #034ea4;
+  --color-primary-subtle: rgba(0, 102, 223, 0.08);
+  --color-primary-border: rgba(0, 102, 223, 0.25);
+  --color-primary-light: #e5f1ff;
 
   /* ===== SEMANTIC COLORS (LIGHT) ===== */
   --color-bg-base: #F8FAFC;
@@ -25,7 +25,7 @@
 
   --color-text-primary: #0F172A;
   --color-text-secondary: #475569;
-  --color-text-muted: #94A3B8;
+  --color-text-muted: #65758b;
   --color-text-disabled: #CBD5E1;
 
   /* ===== LEGACY VARIABLE ALIASES (BACKWARD COMPATIBLE) ===== */
@@ -94,11 +94,11 @@
   --transition-slow: 0.3s ease;
 
   /* ===== ELEMENT PLUS SYNC ===== */
-  --el-color-primary: #4F46E5;
+  --el-color-primary: #0067dc;
   --el-color-primary-light-3: #6366F1;
   --el-color-primary-light-5: #818CF8;
   --el-color-primary-light-7: #A5B4FC;
-  --el-color-primary-light-9: #EEF2FF;
+  --el-color-primary-light-9: #e5f1ff;
   --el-border-radius-base: 8px;
 }
 
@@ -106,7 +106,7 @@
 .dark-mode {
   --color-primary: #6366F1;
   --color-primary-hover: #818CF8;
-  --color-primary-active: #4F46E5;
+  --color-primary-active: #0067dc;
   --color-primary-subtle: rgba(99, 102, 241, 0.16);
   --color-primary-border: rgba(99, 102, 241, 0.35);
   --color-primary-light: rgba(99, 102, 241, 0.18);

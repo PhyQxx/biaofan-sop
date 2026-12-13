@@ -1,6 +1,7 @@
 <template>
   <div class="page-header">
-    <h2 class="page-title">🏷️ 分类管理</h2>
+    <h2 class="page-title">分类管理</h2>
+    <input v-model="query" type="search" class="search-input" aria-label="筛选列表" placeholder="输入名称或关键字筛选" />
       <button class="btn-primary" @click="openForm()">+ 新增分类</button>
     </div>
 
@@ -8,6 +9,7 @@
     <div class="card">
       <div v-if="loading" class="loading-state">加载中...</div>
       <div v-else-if="categories.length === 0" class="empty-state">暂无分类</div>
+      <div v-else-if="!filteredRows.length" class="empty-state">没有匹配的记录</div>
       <table v-else class="data-table">
         <thead>
           <tr>
@@ -21,7 +23,7 @@
           </tr>
         </thead>
         <tbody>
-          <tr v-for="cat in categories" :key="cat.key">
+          <tr v-for="cat in filteredRows" :key="cat.key">
             <td><span class="cat-icon">{{ cat.icon }}</span></td>
             <td class="name-cell">{{ cat.name }}</td>
             <td><code>{{ cat.key }}</code></td>
@@ -86,7 +88,7 @@
  * 管理后台 - 分类管理页
  * - 模板市场分类增删改
  */
-import { ref, onMounted } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 interface Category {
@@ -107,6 +109,11 @@ const defaultCategories: Category[] = [
 ] as Category[]
 
 const categories = ref<Category[]>([...defaultCategories])
+const query = ref('')
+const filteredRows = computed(() => categories.value.filter(row =>
+  [row.name, row.key].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())
+))
+
 const loading = ref(false)
 const formVisible = ref(false)
 const editingCategory = ref<Category | null>(null)
@@ -206,7 +213,7 @@ onMounted(() => {
   font-weight: 600;
   color: var(--color-text-muted);
   text-transform: uppercase;
-  background: #0F1117;
+  background: var(--color-bg-base);
   border-bottom: 1px solid var(--color-border);
 }
 
@@ -229,7 +236,7 @@ onMounted(() => {
 .num-cell { text-align: center; }
 
 code {
-  background: #0F1117;
+  background: var(--color-bg-base);
   padding: 2px 6px;
   border-radius: var(--radius-sm);
   font-size: var(--font-size-xs);
@@ -324,7 +331,7 @@ code {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   font-size: var(--font-size-base);
-  background: #0F1117;
+  background: var(--color-bg-base);
   color: var(--color-text-primary);
   outline: none;
   box-sizing: border-box;

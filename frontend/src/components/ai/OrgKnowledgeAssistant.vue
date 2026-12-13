@@ -1,11 +1,11 @@
 <template>
   <div class="knowledge-assistant-wrapper" :class="{ expanded: isOpen }">
     <!-- Toggle Button -->
-    <div class="assistant-toggle" @click="isOpen = !isOpen">
-      <span class="icon">🎓</span>
-      <span class="label" v-if="!isOpen">组织知识助手</span>
+    <button type="button" aria-label="组织知识助手" class="assistant-toggle" @click="isOpen = !isOpen">
+      <span class="icon">AI</span>
+      <span class="label" v-if="!isOpen">知识助手</span>
       <span class="close" v-else>✕</span>
-    </div>
+    </button>
 
     <!-- Chat Container -->
     <div class="assistant-container" v-if="isOpen">
@@ -122,8 +122,8 @@ function scrollToBottom() {
 <style scoped>
 .knowledge-assistant-wrapper {
   position: fixed;
-  bottom: 24px;
-  right: 24px;
+  bottom: 12px;
+  right: 12px;
   z-index: 1000;
   display: flex;
   flex-direction: column;
@@ -131,16 +131,17 @@ function scrollToBottom() {
 }
 
 .assistant-toggle {
-  background: #4F46E5;
+  border:0;
+  background: #0066df;
   color: white;
-  height: 48px;
+  height: 44px;
   padding: 0 20px;
   border-radius: 24px;
   display: flex;
   align-items: center;
   gap: 10px;
   cursor: pointer;
-  box-shadow: 0 10px 25px rgba(79, 70, 229, 0.4);
+  box-shadow: 0 10px 25px rgba(0, 102, 223, 0.4);
   transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
 }
 .assistant-toggle:hover { transform: scale(1.05); }
@@ -190,7 +191,7 @@ function scrollToBottom() {
   font-size: 14px;
   line-height: 1.5;
 }
-.user .message-bubble { background: #4F46E5; color: white; border-bottom-right-radius: 2px; }
+.user .message-bubble { background: #0066df; color: white; border-bottom-right-radius: 2px; }
 .assistant .message-bubble { background: #f3f4f6; color: #333; border-bottom-left-radius: 2px; }
 
 /* Markdown Styles */
@@ -226,9 +227,9 @@ function scrollToBottom() {
   outline: none;
   font-size: 14px;
 }
-.chat-input:focus { border-color: #4F46E5; }
+.chat-input:focus { border-color: #0066df; }
 .btn-send {
-  background: #4F46E5;
+  background: #0066df;
   color: white;
   border: none;
   padding: 0 16px;
@@ -250,4 +251,6 @@ function scrollToBottom() {
   from { box-shadow: 8px 0 #999, 16px 0 #ccc; }
   to { box-shadow: 8px 0 #ccc, 16px 0 #999; }
 }
+.assistant-toggle:not(:hover):not(:focus-visible) .label {display:none}
+.assistant-toggle {padding:0 14px}
 </style>
