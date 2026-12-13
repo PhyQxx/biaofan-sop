@@ -11,8 +11,8 @@
       "path": "pages/register/register",
       "style": {
         "navigationBarTitleText": "注册",
-        "navigationBarBackgroundColor": "#4A90E2",
-        "navigationBarTextStyle": "white"
+        "navigationBarBackgroundColor": "#e1efff",
+        "navigationBarTextStyle": "black"
       }
     },
     {
@@ -20,16 +20,16 @@
       "style": {
         "navigationBarTitleText": "我的待办",
         "enablePullDownRefresh": true,
-        "navigationBarBackgroundColor": "#4A90E2",
-        "navigationBarTextStyle": "white"
+        "navigationBarBackgroundColor": "#e1efff",
+        "navigationBarTextStyle": "black"
       }
     },
     {
       "path": "pages/execute/execute",
       "style": {
         "navigationBarTitleText": "SOP 执行台",
-        "navigationBarBackgroundColor": "#4A90E2",
-        "navigationBarTextStyle": "white"
+        "navigationBarBackgroundColor": "#e1efff",
+        "navigationBarTextStyle": "black"
       }
     },
     {
@@ -37,8 +37,8 @@
       "style": {
         "navigationBarTitleText": "执行记录",
         "enablePullDownRefresh": true,
-        "navigationBarBackgroundColor": "#4A90E2",
-        "navigationBarTextStyle": "white"
+        "navigationBarBackgroundColor": "#e1efff",
+        "navigationBarTextStyle": "black"
       }
     },
     {
@@ -46,54 +46,58 @@
       "style": {
         "navigationBarTitleText": "通知",
         "enablePullDownRefresh": true,
-        "navigationBarBackgroundColor": "#4A90E2",
-        "navigationBarTextStyle": "white"
+        "navigationBarBackgroundColor": "#e1efff",
+        "navigationBarTextStyle": "black"
       }
     },
     {
       "path": "pages/mine/mine",
       "style": {
         "navigationBarTitleText": "我的",
-        "navigationBarBackgroundColor": "#4A90E2",
-        "navigationBarTextStyle": "white"
+        "navigationBarBackgroundColor": "#e1efff",
+        "navigationBarTextStyle": "black"
       }
     },
     {
       "path": "pages/library/library",
       "style": {
         "navigationBarTitleText": "SOP 库",
-        "navigationBarBackgroundColor": "#4A90E2",
-        "navigationBarTextStyle": "white"
+        "navigationBarBackgroundColor": "#e1efff",
+        "navigationBarTextStyle": "black"
       }
+    },
+    {
+      "path": "pages/mine/ecosystem",
+      "style": { "navigationBarTitleText": "生态与激励" }
     },
     {
       "path": "pages/mine/drafts",
       "style": {
         "navigationBarTitleText": "离线草稿",
-        "navigationBarBackgroundColor": "#4A90E2",
-        "navigationBarTextStyle": "white"
+        "navigationBarBackgroundColor": "#e1efff",
+        "navigationBarTextStyle": "black"
       }
     }
   ],
   "globalStyle": {
-    "navigationBarTextStyle": "white",
+    "navigationBarTextStyle": "black",
     "navigationBarTitleText": "标帆 SOP",
-    "navigationBarBackgroundColor": "#4A90E2",
-    "backgroundColor": "#F5F5F5",
+    "navigationBarBackgroundColor": "#e1efff",
+    "backgroundColor": "#edf4ff",
     "backgroundTextStyle": "dark",
     "enablePullDownRefresh": false
   },
   "tabBar": {
-    "color": "#999999",
-    "selectedColor": "#4A90E2",
+    "color": "#62758b",
+    "selectedColor": "#0067DC",
     "backgroundColor": "#FFFFFF",
-    "borderStyle": "black",
+    "borderStyle": "white",
     "list": [
       {
         "pagePath": "pages/index/index",
         "iconPath": "static/tab-home.png",
         "selectedIconPath": "static/tab-home-active.png",
-        "text": "首页"
+        "text": "今日"
       },
       {
         "pagePath": "pages/records/records",

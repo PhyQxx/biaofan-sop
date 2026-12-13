@@ -1,7 +1,8 @@
 <template>
-  <view class="login-container">
+  <view class="login-container marine login-page">
     <view class="logo-section">
-      <view class="logo">标帆</view>
+      <image class="sail" src="/static/sail.svg" mode="aspectFit"/>
+      <view class="logo">标帆 SOP</view>
       <view class="subtitle">SOP 移动执行台</view>
     </view>
 
@@ -20,13 +21,13 @@
       <view class="form-item">
         <view class="label">密码</view>
         <input
-          class="input"
+          class="input password-field"
           :password="!showPassword"
           v-model="password"
           placeholder="请输入密码"
         />
         <view class="password-toggle" @click="showPassword = !showPassword">
-          {{ showPassword ? '🙈' : '👁️' }}
+          {{ showPassword ? '隐藏' : '显示' }}
         </view>
       </view>
 
@@ -105,7 +106,7 @@ export default {
 <style scoped>
 .login-container {
   min-height: 100vh;
-  background: linear-gradient(135deg, #4A90E2 0%, #67B3E8 100%);
+  background: linear-gradient(135deg, #0067DC 0%, #3191ff 100%);
   padding: 100rpx 50rpx;
 }
 
@@ -163,7 +164,7 @@ export default {
 .login-btn {
   width: 100%;
   height: 96rpx;
-  background: #4A90E2;
+  background: #0067DC;
   color: #FFFFFF;
   border-radius: 48rpx;
   font-size: 32rpx;
@@ -184,7 +185,7 @@ export default {
 }
 
 .link {
-  color: #4A90E2;
+  color: #0067DC;
 }
 
 .footer {
@@ -195,7 +196,7 @@ export default {
 }
 
 .link {
-  color: #FFFFFF;
+  color: #0067dc;
   text-decoration: underline;
 }
 </style>

@@ -1,5 +1,5 @@
 <template>
-  <view class="container">
+  <view class="container marine library-page">
     <view class="tabs">
       <view class="tab" :class="{ active: currentTab === 'library' }" @click="switchTab('library')">
         SOP 库
@@ -9,15 +9,16 @@
       </view>
     </view>
 
+    <input v-if="currentTab === 'library'" v-model="query" class="find-flow" placeholder="搜索已加载的流程" />
     <scroll-view scroll-y class="list-container" @refresherrefresh="onRefresh" :refresher-enabled="true" :refresher-triggered="refreshing">
       <!-- SOP 库 -->
       <template v-if="currentTab === 'library'">
-        <view v-if="!loading && sops.length === 0" class="empty-state">
+        <view v-if="!loading && visibleSops.length === 0" class="empty-state">
           <text class="icon">📚</text>
-          <text>暂无可执行的 SOP</text>
+          <text>{{ query ? '当前列表没有匹配的流程' : '暂无可执行的 SOP' }}</text>
         </view>
 
-        <view v-for="sop in sops" :key="sop.id" class="card" @click="startSop(sop)">
+        <view v-for="sop in visibleSops" :key="sop.id" class="card" @click="startSop(sop)">
           <view class="card-header">
             <text class="title">{{ sop.title }}</text>
             <text class="tag tag-blue">{{ sop.category || '通用' }}</text>
@@ -27,6 +28,9 @@
             <text class="meta">共 {{ stepCountOf(sop) }} 步 · 点击开始执行</text>
           </view>
         </view>
+        <button v-if="sops.length < total" class="more" :disabled="loading" @click="loadMore">
+          {{ loading ? '加载中…' : '加载更多流程' }}
+        </button>
       </template>
 
       <!-- 派发给我的 -->
@@ -72,8 +76,11 @@ const STATUS_TEXT = {
 export default {
   data() {
     return {
+      query: '',
       currentTab: 'library',
       sops: [],
+      page: 1,
+      total: 0,
       dispatches: [],
       loading: false,
       refreshing: false,
@@ -81,6 +88,11 @@ export default {
     }
   },
 
+  computed: {
+    visibleSops() {
+      return this.sops.filter(sop => (sop.title || '').includes(this.query.trim()))
+    }
+  },
   onShow() {
     this.loadData()
   },
@@ -98,10 +110,12 @@ export default {
       this.loading = true
       try {
         const [tplRes, dispatchRes] = await Promise.all([
-          api.template.list({ page: 1, pageSize: 50 }).catch(() => null),
+          api.sop.listTemplates({ page: 1, pageSize: 50 }).catch(() => null),
           api.dispatch.received().catch(() => null)
         ])
         // /api/sop/templates 返回对当前用户可见的已发布 SOP（个人 + 组织）
+        this.page = 1
+        this.total = tplRes?.data?.total || 0
         this.sops = recordsOf(tplRes)
         this.dispatches = dispatchRes && dispatchRes.code === 200 && Array.isArray(dispatchRes.data)
           ? dispatchRes.data : []
@@ -112,6 +126,18 @@ export default {
         this.refreshing = false
         this.loading = false
       }
+    },
+
+    async loadMore() {
+      if (this.loading) return
+      this.loading = true
+      try {
+        const result = await api.sop.listTemplates({ page: this.page + 1, pageSize: 50 })
+        this.sops.push(...recordsOf(result))
+        this.total = result.data.total
+        this.page++
+      } catch { /* 请求层已提示 */ }
+      finally { this.loading = false }
     },
 
     stepCountOf(sop) {
@@ -180,6 +206,7 @@ export default {
 </script>
 
 <style scoped>
+.more {font-size:28rpx;color:#0065d4;background:#fff;border-radius:46rpx;margin-bottom:30rpx}
 .container {
   min-height: 100vh;
   background: #F5F5F5;
@@ -202,9 +229,9 @@ export default {
 }
 
 .tab.active {
-  color: #4A90E2;
+  color: #0067DC;
   font-weight: bold;
-  border-bottom: 4rpx solid #4A90E2;
+  border-bottom: 4rpx solid #0067DC;
 }
 
 .list-container {
@@ -243,7 +270,7 @@ export default {
 
 .tag-blue {
   background: #E8F3FF;
-  color: #4A90E2;
+  color: #0067DC;
 }
 
 .tag-green { background: #E9F9EE; color: #52C41A; }
@@ -272,7 +299,7 @@ export default {
 
 .link {
   font-size: 24rpx;
-  color: #4A90E2;
+  color: #0067DC;
 }
 
 .empty-state {

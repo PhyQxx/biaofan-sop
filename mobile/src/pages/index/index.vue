@@ -1,5 +1,5 @@
 <template>
-  <view class="container">
+  <view class="container marine index-page">
     <view class="offline-tip" v-if="isOffline">
       <text>📴 当前离线，草稿暂存本地，网络恢复后自动同步</text>
     </view>
@@ -8,9 +8,16 @@
       <text>📤 有 {{ pendingDraftsCount }} 条待同步草稿，点击同步</text>
     </view>
 
-    <view class="library-entry" @click="goLibrary">
-      <text>📚 SOP 库与派发</text>
-      <text class="arrow">></text>
+    <view class="daily-header">
+      <text>今日任务</text>
+      <button class="mini-action" @click="goLibrary">＋ 发起执行</button>
+    </view>
+    <view v-if="focusTask" class="focus-task" @click="goExecute(focusTask)">
+      <text class="state">{{ getStatusText(focusTask.status) }}</text>
+      <text class="focus-name">{{ focusTask.sopTitle }}</text>
+      <text v-if="focusTask.totalSteps">第 {{ focusTask.currentStep || 1 }} / {{ focusTask.totalSteps }} 步</text>
+      <text class="start">{{ focusTask.status === 'pending' ? '开始执行' : '继续执行' }}　→</text>
+      <view v-if="focusTask.totalSteps" class="orb">{{ getProgress(focusTask) }}%</view>
     </view>
 
     <view class="tabs">
@@ -124,6 +131,9 @@ export default {
   },
 
   computed: {
+    focusTask() {
+      return this.inProgressList.find(t => t.status === 'in_progress') || this.pendingList[0]
+    },
     pendingList() {
       return this.allTasks.filter(t => t.status === 'pending')
     },
@@ -230,6 +240,13 @@ export default {
     /**
      * 补展示字段：标题 / 步骤数已由后端列表接口填充（消除 N+1），前端只算周期文案
      */
+    goExecute(item) {
+      const query = item.kind === 'instance'
+        ? 'instanceId=' + item.id + '&sopId=' + item.sopId
+        : 'executionId=' + item.id
+      uni.navigateTo({ url: '/pages/execute/execute?' + query })
+    },
+
     goLibrary() {
       uni.navigateTo({ url: '/pages/library/library' })
     },
@@ -303,8 +320,8 @@ export default {
 .draft-tip { background: #E6F7FF; color: #1890FF; padding: 16rpx 30rpx; font-size: 24rpx; text-align: center; }
 .tabs { display: flex; background: #FFFFFF; padding: 0 30rpx; border-bottom: 1px solid #E5E5E5; }
 .tab { flex: 1; height: 88rpx; line-height: 88rpx; text-align: center; font-size: 28rpx; color: #666; position: relative; }
-.tab.active { color: #4A90E2; font-weight: bold; }
-.tab.active::after { content: ''; position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); width: 60rpx; height: 4rpx; background: #4A90E2; border-radius: 2rpx; }
+.tab.active { color: #0067DC; font-weight: bold; }
+.tab.active::after { content: ''; position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); width: 60rpx; height: 4rpx; background: #0067DC; border-radius: 2rpx; }
 .list-container {
   height: calc(100vh - 88rpx - 80rpx - constant(safe-area-inset-bottom));
   height: calc(100vh - 88rpx - 80rpx - env(safe-area-inset-bottom));
@@ -326,30 +343,16 @@ export default {
 .value { color: #333; flex: 1; }
 .card-footer { display: flex; align-items: center; gap: 20rpx; }
 .progress-bar { flex: 1; height: 8rpx; background: #E5E5E5; border-radius: 4rpx; }
-.progress-fill { height: 100%; background: linear-gradient(90deg, #4A90E2, #67B3E8); border-radius: 4rpx; transition: width 0.3s; }
+.progress-fill { height: 100%; background: linear-gradient(90deg, #0067DC, #3191ff); border-radius: 4rpx; transition: width 0.3s; }
 .progress-text { font-size: 24rpx; color: #999; width: 70rpx; text-align: right; }
 .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 150rpx 0; color: #999; }
 .empty-state .icon { font-size: 120rpx; margin-bottom: 20rpx; }
 
-.library-entry {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  background: #FFFFFF;
-  margin: 20rpx 30rpx 0;
-  padding: 24rpx 28rpx;
-  border-radius: 12rpx;
-  box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.05);
-}
-
-.library-entry text:first-child {
-  font-size: 28rpx;
-  color: #4A90E2;
-  font-weight: bold;
-}
-
-.library-entry .arrow {
-  color: #C5C5C5;
-  font-size: 28rpx;
-}
+ .daily-header {display:flex;align-items:center;justify-content:space-between;margin:20rpx 32rpx;font-size:44rpx;font-weight:700}
+.mini-action {background:#ffffffbd;color:#0064d9;font-size:26rpx;border-radius:50rpx;margin:0;line-height:80rpx}
+.focus-task {position:relative;margin:0 30rpx 26rpx;padding:34rpx 200rpx 34rpx 34rpx;border-radius:42rpx;background:#f9fcff url('../../static/waves.svg') center/100% 100% no-repeat;box-shadow:0 14rpx 42rpx #17498816;font-size:25rpx;flex-shrink:0}
+.focus-name {display:block;font-size:36rpx;font-weight:700;margin:18rpx 0 6rpx;overflow-wrap:anywhere}
+.state,.start {border-radius:42rpx;background:#e1eeff;color:#065cc9;padding:6rpx 18rpx}
+.start {display:table;background:#0067de;color:white;margin-top:30rpx;padding:21rpx 30rpx;font-weight:600}
+.orb {position:absolute;right:38rpx;top:35%;width:130rpx;height:130rpx;line-height:130rpx;text-align:center;font-size:36rpx;font-weight:bold;color:white;border-radius:50%;background:#1965e4af;border:6rpx solid #fffb;box-shadow:0 8rpx 40rpx #11438c38,inset 0 0 16rpx #fff9;backdrop-filter:blur(20rpx)}
 </style>

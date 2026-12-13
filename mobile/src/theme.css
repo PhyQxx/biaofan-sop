@@ -1,0 +1,64 @@
+view.marine.marine {
+  color:#18283e;
+  min-height:100vh;
+  background:radial-gradient(ellipse at 0 0,#cbe5ff,transparent 56%),radial-gradient(ellipse at 100% 0,#dedcff,transparent 45%),linear-gradient(#edf5ff,#e7f0ff);
+  box-sizing:border-box;
+}
+view.marine.index-page,view.marine.notifications-page,view.marine.library-page,view.marine.records-page,view.marine.drafts-page {
+  height:calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px));min-height:0;display:flex;flex-direction:column;overflow:hidden
+}
+view.marine .list-container {flex:1;height:0;min-height:0;box-sizing:border-box;padding:22rpx 28rpx}
+view.marine .tabs,view.marine .filter-tabs {background:#ffffffb8;backdrop-filter:blur(24rpx);padding:8rpx;margin:16rpx 28rpx 6rpx;border-radius:60rpx;border:1px solid #ffffffde;flex-shrink:0}
+view.marine .tab {font-size:26rpx;height:72rpx;line-height:72rpx;color:#435874;white-space:nowrap;padding:0}
+view.marine .tab.active {background:white;box-shadow:0 3rpx 12rpx #183e6614;color:#0064db;border:0;border-radius:44rpx;font-weight:600}
+view.marine .tab.active::after,view.marine button::after {border:0;display:none}
+view.marine .card,view.marine .record-card,view.marine .draft-card,view.marine .notification-card,view.marine .menu-section,view.marine .form-section,view.marine .step-content,view.marine .sheet {
+  background:#fffffff2;border:1px solid #fff;border-radius:36rpx;box-shadow:0 12rpx 32rpx #183f760a;color:#1a2d45
+}
+view.marine .notification-card.unread {border-left:8rpx solid #0067dc}
+view.marine .header-actions {display:flex;justify-content:space-between;background:transparent;padding:26rpx 34rpx 12rpx}
+view.marine .title,view.marine .notif-title,view.marine .step-title {font-size:31rpx;font-weight:650;color:#18283e;word-break:break-word}
+view.marine .progress-bar {border-radius:20rpx;overflow:hidden;height:10rpx}
+view.marine .progress-fill {background:linear-gradient(100deg,#4fa5ff,#0066df)}
+view.marine .input,view.marine .find-flow,view.marine .note-input {border-radius:22rpx;background:#f0f5fb;color:#142943;border:1px solid #dce8f5}
+view.marine .find-flow {padding:0 25rpx;margin:12rpx 28rpx 0;height:80rpx;background:#fffe}
+view.marine .sail {width:112rpx;height:112rpx;margin-bottom:22rpx}
+view.marine .logo {color:#142943;font-size:50rpx}
+view.marine .subtitle,view.marine .footer,view.marine .register-link,view.marine .login-link {color:#475f7e}
+view.marine .link,view.marine .password-toggle {color:#0063c8;font-size:26rpx}
+view.marine .login-btn,view.marine .register-btn,view.marine .checkin-btn,view.marine .submit-btn,view.marine .sync-btn,view.marine .main-button {
+  border-radius:60rpx;background:linear-gradient(#1683fd,#0063d6);color:white;font-weight:600;font-size:30rpx;box-shadow:0 6rpx 16rpx #005ccd23
+}
+view.marine button[disabled] {opacity:.55}
+view.marine .sop-header,view.marine .user-card {margin:0 26rpx 24rpx;border-radius:38rpx;background:linear-gradient(135deg,#1268d7,#234d9b);padding:34rpx}
+view.marine .sop-header .title {color:white}
+view.marine.execute-page,view.marine.mine-page {padding-top:22rpx}
+view.marine .steps-section {background:transparent;padding:14rpx 26rpx}
+view.marine .step-content {padding:24rpx}
+view.marine .step-current .step-content {border:2rpx solid #8cbcff}
+view.marine .locate {border-radius:44rpx;color:#fff;background:#ffffff2b;margin-top:20rpx;font-size:26rpx}
+view.marine .action-card {background:transparent;border:none;padding:14rpx 0}
+view.marine .exception-btn,view.marine .resume-btn,view.marine .logout-btn {border-radius:50rpx}
+view.marine .header-tip {background:transparent;color:#234368;padding:28rpx;font-weight:600}
+view.marine .card-footer,view.marine .notif-header {gap:14rpx}
+view.marine .sync-all {background:transparent}
+view.marine .menu-section {margin:20rpx 26rpx;padding:0 22rpx;overflow:hidden}
+view.marine .menu-item {min-height:88rpx;box-sizing:border-box;font-size:28rpx}
+view.marine .menu-item>text:last-child {color:#166ad0;font-size:25rpx}
+view.marine .sync-one-btn,view.marine .del-btn {border-radius:38rpx}
+
+
+view.marine.mine-page {padding:22rpx 0 48rpx}
+view.marine .sop-header .status-tag {background:#ffffff32;color:white}
+view.marine .sop-header .progress-fill {background:white}
+view.marine .progress-text,view.marine .label {color:#52667f}
+view.marine .sop-header .progress-text {color:white}
+view.marine .form-item .input {box-sizing:border-box}
+view.marine .form-item .password-field {padding-right:104rpx}
+view.marine.register-page {padding:40rpx 36rpx}
+view.marine.register-page .logo-section {margin-bottom:30rpx}
+view.marine.register-page .form-item {margin-bottom:24rpx}
+view.marine .empty-state {color:#516684}
+view.marine .step-completed .step-header {margin:0}
+view.marine .step-completed .step-content {padding-block:20rpx}
+view.marine .step-completed .step-desc {margin-top:14rpx}

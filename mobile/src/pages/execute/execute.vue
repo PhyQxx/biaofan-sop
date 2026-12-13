@@ -1,5 +1,5 @@
 <template>
-  <view class="container">
+  <view class="container marine execute-page">
     <!-- 加载中 -->
     <view v-if="loading" class="loading-state">
       <text>加载中...</text>
@@ -15,7 +15,7 @@
           </text>
         </view>
         <view class="info-row" v-if="deadlineText">
-          <text class="info-item">📅 {{ deadlineText }} 截止</text>
+          <text class="info-item">{{ deadlineText }} 截止</text>
         </view>
         <view class="progress-row">
           <text class="progress-label">执行进度</text>
@@ -24,6 +24,7 @@
           </view>
           <text class="progress-text">{{ doneCount }} / {{ detail.steps.length }}</text>
         </view>
+        <button v-if="canCheckIn" class="locate" @click="locateStep">定位当前步骤　↓</button>
         <view class="abnormal-banner" v-if="detail.status === 'abnormal'">
           <text>⚠️ 该任务已上报异常，处理完成前暂不能继续打卡</text>
         </view>
@@ -38,6 +39,7 @@
       <view class="steps-section">
         <view
           v-for="(step, index) in detail.steps"
+          :id="'step-' + step.index"
           :key="step.index"
           class="step-item"
           :class="{
@@ -56,12 +58,13 @@
 
           <!-- 步骤内容 -->
           <view class="step-content">
-            <view class="step-header">
+            <view class="step-header" @click="step.status === 'completed' && (expanded = expanded === step.index ? 0 : step.index)">
               <text class="step-title">{{ step.title }}</text>
               <text class="step-time" v-if="step.completedAt">
-                {{ formatDateTime(step.completedAt, 'HH:mm') }}
+                {{ formatDateTime(step.completedAt, 'HH:mm') }}　{{ expanded === step.index ? '⌃' : '⌄' }}
               </text>
             </view>
+            <template v-if="step.status !== 'completed' || expanded === step.index">
             <view class="step-desc" v-if="step.description">{{ step.description }}</view>
 
             <!-- 检查项（供执行时对照） -->
@@ -74,7 +77,7 @@
             <!-- 当前步骤的打卡操作 -->
             <view class="step-action" v-if="step.index === currentStepIndex && canCheckIn">
               <view class="action-card">
-                <view class="action-title">📸 打卡备注（可选）</view>
+                <view class="action-title">执行备注（选填）</view>
                 <textarea
                   class="note-input"
                   v-model="stepNote"
@@ -99,19 +102,19 @@
                   :disabled="checkingIn"
                   @click="handleCheckIn(step)"
                 >
-                  {{ checkingIn ? '打卡中...' : '确认打卡' }}
+                  {{ checkingIn ? '提交中…' : (step.index === detail.steps.length ? '完成任务' : '完成并继续') }}
                 </button>
               </view>
 
               <!-- 异常上报按钮 -->
               <button class="exception-btn" @click="openException(step)">
-                ⚠️ 上报异常
+                上报异常
               </button>
             </view>
 
             <!-- 已完成标记 -->
             <view class="completed-tip" v-if="step.status === 'completed'">
-              <text>✅ 已完成</text>
+              <text>已完成</text>
               <text v-if="step.note" class="step-note">备注：{{ step.note }}</text>
               <image
                 v-if="step.imageUrl"
@@ -124,6 +127,7 @@
             <view class="completed-tip pending-sync" v-else-if="step.status === 'pending_sync'">
               <text>📤 已离线打卡，网络恢复后自动同步</text>
             </view>
+            </template>
           </view>
         </view>
 
@@ -145,7 +149,7 @@
             placeholder="请详细描述异常情况..."
             maxlength="500"
           />
-          <view class="action-title">📸 现场照片（最多 3 张，可选）</view>
+          <view class="action-title">现场照片（最多 3 张，可选）</view>
           <view class="photo-row">
             <view v-for="(photo, pIndex) in exceptionPhotos" :key="pIndex" class="photo-item">
               <image :src="photo" mode="aspectFill" class="photo-img" @click="previewPhoto(photo)"></image>
@@ -208,6 +212,7 @@ export default {
       targetId: null,              // 实例 ID 或执行单 ID
       executionId: null,           // 当前任务对应的执行单
       sopId: null,
+      expanded: 0,
       detail: { steps: [], status: '', currentStep: 1, deadline: null, sopTitle: '' },
       currentStepIndex: 1,
       stepNote: '',
@@ -263,6 +268,9 @@ export default {
   },
 
   methods: {
+    locateStep() {
+      uni.pageScrollTo({ selector: '#step-' + this.currentStepIndex, duration: 200 })
+    },
     statusText(status) {
       return STATUS_TEXT[status] || status || '-'
     },
@@ -618,7 +626,7 @@ export default {
 }
 
 .sop-header {
-  background: linear-gradient(135deg, #4A90E2 0%, #67B3E8 100%);
+  background: linear-gradient(135deg, #0067DC 0%, #3191ff 100%);
   padding: 30rpx;
   color: #FFFFFF;
 }
@@ -700,7 +708,7 @@ export default {
   line-height: 56rpx;
   font-size: 24rpx;
   background: #FFFFFF;
-  color: #4A90E2;
+  color: #0067DC;
   border-radius: 28rpx;
 }
 
@@ -743,7 +751,7 @@ export default {
 }
 
 .step-current .node-circle {
-  background: #4A90E2;
+  background: #0067DC;
   color: #FFFFFF;
   box-shadow: 0 4rpx 12rpx rgba(74, 144, 226, 0.4);
 }
@@ -893,7 +901,7 @@ export default {
 
 .add-icon {
   font-size: 48rpx;
-  color: #4A90E2;
+  color: #0067DC;
   line-height: 1;
 }
 
@@ -904,7 +912,7 @@ export default {
 }
 
 .checkin-btn {
-  background: #4A90E2;
+  background: #0067DC;
   color: #FFFFFF;
   font-size: 28rpx;
   border-radius: 44rpx;
@@ -1021,7 +1029,7 @@ export default {
 }
 
 .submit-btn {
-  background: #4A90E2;
+  background: #0067DC;
   color: #FFFFFF;
 }
 

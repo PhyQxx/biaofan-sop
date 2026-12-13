@@ -27,6 +27,7 @@ export const useAuthStore = defineStore('auth', {
         const res = await api.auth.login({ phone, password })
         if (res.data && res.data.token) {
           this.token = res.data.token
+          uni.setStorageSync('bf_token', this.token)
           // 存 refresh token（4.6 token 续期）
           if (res.data.refreshToken) {
             uni.setStorageSync('bf_refresh_token', res.data.refreshToken)
@@ -42,7 +43,6 @@ export const useAuthStore = defineStore('auth', {
           this.userId = profile.id || ''
           this.userInfo = { id: profile.id, nickname: profile.username, avatar: profile.avatar }
 
-          uni.setStorageSync('bf_token', this.token)
           uni.setStorageSync('bf_userId', this.userId)
           // Store only minimal safe info (id, nickname, avatar) — NOT email/phone/sensitive fields
           const safeInfo = {

@@ -99,7 +99,7 @@ function request(options) {
       },
       timeout: options.timeout || 30000,
       success: async (res) => {
-        if (res.statusCode === 200) {
+        if (res.statusCode === 200 || res.statusCode === 201) {
           if (res.data.code === 200 || res.data.code === 0) {
             doRequest.resolve(res.data)
           } else if (res.data.code === 401) {
@@ -173,6 +173,21 @@ function handle401() {
 }
 
 export default {
+  ecosystem: {
+    organizations: () => request({ url: '/api/organizations/my' }),
+    growth: (section, data = {}) => request({ url: '/api/gamification/' + section, data }),
+    redeem: (productId, orgId) => request({
+      url: '/api/gamification/score/redeem' + (orgId ? '?orgId=' + orgId : ''),
+      method: 'POST', data: { productId }
+    }),
+    market: (favorites, data) => request({
+      url: '/api/marketplace/templates' + (favorites ? '/favorites' : ''), data
+    }),
+    template: (id, action = '', method = 'GET', data = {}) => request({
+      url: '/api/marketplace/templates/' + encodeURIComponent(id) + action, method, data
+    }),
+    rename: username => request({ url: '/api/user/profile', method: 'PUT', data: { username } })
+  },
   baseUrl: BASE_URL,
 
   // ========== 认证相关 ==========

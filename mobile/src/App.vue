@@ -21,13 +21,13 @@ export default {
     // 初始化推送
     this.initPush()
   },
-  onShow() {
+  onShow(options) {
     console.log('App Show')
     // 检查登录状态
     const auth = useAuthStore()
     if (!auth.isLoggedIn) {
       const pages = getCurrentPages()
-      const currentPage = pages.length > 0 ? pages[pages.length - 1]?.route : ''
+      const currentPage = pages[pages.length - 1]?.route || options?.path?.replace(/^\//, '')
       if (currentPage !== 'pages/login/login' && currentPage !== 'pages/register/register') {
         uni.reLaunch({ url: '/pages/login/login' })
       }
@@ -79,10 +79,10 @@ export default {
 }
 </script>
 
-<style>
-@import './uni.scss';
+<style lang="scss">
+@import './theme.css';
 page {
-  background-color: #F5F5F5;
+  background-color: #edf4ff;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 </style>

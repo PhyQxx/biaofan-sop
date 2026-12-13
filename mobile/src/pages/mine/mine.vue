@@ -1,5 +1,5 @@
 <template>
-  <view class="container">
+  <view class="container marine mine-page">
     <!-- 用户信息卡片 -->
     <view class="user-card">
       <view class="avatar">
@@ -17,11 +17,15 @@
       <text class="edit-btn" @click="goEditProfile">编辑 ></text>
     </view>
     
-    <!-- 待同步草稿入口 -->
+    <view class="menu-section">
+      <view class="menu-item" @click="goGrowth('profile')"><text>成长与积分</text><text>赛季挑战　›</text></view>
+      <view class="menu-item" @click="goGrowth('market')"><text>模板市场</text><text>浏览与收藏　›</text></view>
+      <view class="menu-item" @click="goGrowth('leaderboard')"><text>排行榜</text><text>团队竞赛　›</text></view>
+      <view class="menu-item" v-if="!hasPendingDrafts" @click="goDrafts"><text>离线草稿</text><text>›</text></view>
+    </view>
     <view class="menu-section" v-if="hasPendingDrafts">
       <view class="menu-item" @click="goDrafts">
         <view class="menu-left">
-          <text class="menu-icon">📤</text>
           <text class="menu-text">待同步草稿</text>
         </view>
         <view class="menu-right">
@@ -33,23 +37,21 @@
     
     <!-- 功能菜单 -->
     <view class="menu-section">
-      <view class="menu-item" @click="goSetting('notification')">
+      <view class="menu-item">
         <view class="menu-left">
-          <text class="menu-icon">🔔</text>
           <text class="menu-text">通知设置</text>
         </view>
         <view class="menu-right">
           <switch 
             :checked="notifyEnabled" 
             @change="toggleNotify"
-            color="#4A90E2"
+            color="#0067DC"
           />
         </view>
       </view>
       
       <view class="menu-item" @click="goSetting('about')">
         <view class="menu-left">
-          <text class="menu-icon">ℹ️</text>
           <text class="menu-text">关于我们</text>
         </view>
         <view class="menu-right">
@@ -59,8 +61,7 @@
       
       <view class="menu-item" @click="goSetting('help')">
         <view class="menu-left">
-          <text class="menu-icon">❓</text>
-          <text class="menu-text">帮助与反馈</text>
+          <text class="menu-text">离线操作帮助</text>
         </view>
         <view class="menu-right">
           <text class="arrow">></text>
@@ -87,7 +88,7 @@
  * 移动端"我的"页面
  * - 用户信息卡片（头像、昵称、手机号）
  * - 待同步草稿入口（有未同步草稿时显示红点）
- * - 通知开关、关于我们、帮助与反馈
+ * - 通知开关、关于我们、离线操作帮助
  * - 退出登录
  */
 import { useAuthStore } from '../../store/auth'
@@ -105,6 +106,7 @@ export default {
   },
   
   onShow() {
+    this.notifyEnabled = uni.getStorageSync('notifyEnabled') !== false
     this.loadUserInfo()
     this.checkDrafts()
   },
@@ -133,8 +135,21 @@ export default {
       this.pendingDraftsCount = draftStore.drafts.filter(d => !d.synced).length
     },
     
+    goGrowth(tab) {
+      uni.navigateTo({ url: '/pages/mine/ecosystem?tab=' + tab })
+    },
     goEditProfile() {
-      uni.showToast({ title: '功能开发中', icon: 'none' })
+      uni.showModal({
+        title: '修改用户名', editable: true, placeholderText: this.userInfo.nickname,
+        success: async result => {
+          const name = result.content?.trim()
+          if (!result.confirm || !name) return
+          try {
+            await api.ecosystem.rename(name)
+            await this.loadUserInfo()
+          } catch { /* request already reports errors */ }
+        }
+      })
     },
     
     goDrafts() {
@@ -149,7 +164,7 @@ export default {
           showCancel: false
         })
       } else if (type === 'help') {
-        uni.showToast({ title: '功能开发中', icon: 'none' })
+        uni.showModal({ title:'离线操作帮助', content:'网络中断时可保存步骤草稿。恢复网络后，到「我的」查看同步结果，失败的记录可再次同步。', showCancel:false })
       }
     },
     
@@ -188,7 +203,7 @@ export default {
 .user-card {
   display: flex;
   align-items: center;
-  background: linear-gradient(135deg, #4A90E2 0%, #67B3E8 100%);
+  background: linear-gradient(135deg, #0067DC 0%, #3191ff 100%);
   border-radius: 20rpx;
   padding: 40rpx 30rpx;
   margin-bottom: 30rpx;

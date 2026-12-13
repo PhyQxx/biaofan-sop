@@ -1,7 +1,8 @@
 <template>
-  <view class="container">
+  <view class="container marine notifications-page">
     <!-- 全部已读按钮 -->
     <view class="header-actions" v-if="notifications.length > 0">
+      <text class="mark-all" @click="onlyUnread = !onlyUnread">{{ onlyUnread ? '显示全部' : '只看未读' }}</text>
       <text class="mark-all" @click="markAllRead">全部标为已读</text>
     </view>
 
@@ -13,13 +14,13 @@
       :refresher-enabled="true"
       :refresher-triggered="refreshing"
     >
-      <view v-if="notifications.length === 0" class="empty-state">
+      <view v-if="visibleNotifications.length === 0" class="empty-state">
         <text class="icon">🔔</text>
-        <text>暂无通知</text>
+        <text>{{ onlyUnread ? '当前列表没有未读通知' : '暂无通知' }}</text>
       </view>
 
       <view
-        v-for="item in notifications"
+        v-for="item in visibleNotifications"
         :key="item.id"
         class="notification-card"
         :class="{ unread: !item.isRead }"
@@ -103,6 +104,7 @@ const TASK_RELATED_TYPES = [
 export default {
   data() {
     return {
+      onlyUnread: false,
       notifications: [],
       page: 1,
       hasMore: false,
@@ -111,6 +113,11 @@ export default {
     }
   },
 
+  computed: {
+    visibleNotifications() {
+      return this.onlyUnread ? this.notifications.filter(item => !item.isRead) : this.notifications
+    }
+  },
   onShow() {
     this.page = 1
     this.loadNotifications()
@@ -245,7 +252,7 @@ export default {
 
 .mark-all {
   font-size: 26rpx;
-  color: #4A90E2;
+  color: #0067DC;
 }
 
 .list-container {
@@ -317,7 +324,7 @@ export default {
 
 .notif-action {
   font-size: 24rpx;
-  color: #4A90E2;
+  color: #0067DC;
 }
 
 .unread-dot {
@@ -350,7 +357,7 @@ export default {
   margin-top: 8rpx;
   padding: 2rpx 14rpx;
   background: #EDF4FF;
-  color: #4A90E2;
+  color: #0067DC;
   border-radius: 16rpx;
   font-size: 22rpx;
 }
@@ -359,7 +366,7 @@ export default {
   display: flex;
   justify-content: center;
   padding: 24rpx 0 40rpx;
-  color: #4A90E2;
+  color: #0067DC;
   font-size: 26rpx;
 }
 </style>

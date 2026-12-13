@@ -1,12 +1,12 @@
 <template>
-  <view class="container">
+  <view class="container marine records-page">
     <!-- 筛选 tabs -->
     <view class="filter-tabs">
       <view
         class="tab"
         :class="{ active: filterStatus === 'all' }"
         @click="filterStatus = 'all'"
-      >全部</view>
+      >全部 ({{ recordsList.length }})</view>
       <view
         class="tab"
         :class="{ active: filterStatus === 'completed' }"
@@ -247,7 +247,7 @@ export default {
 }
 
 .tab.active {
-  color: #4A90E2;
+  color: #0067DC;
   font-weight: bold;
 }
 
@@ -255,7 +255,7 @@ export default {
   content: '';
   display: block;
   height: 4rpx;
-  background: #4A90E2;
+  background: #0067DC;
   margin: 0 30rpx;
 }
 
@@ -330,7 +330,7 @@ export default {
 
 .view-detail {
   font-size: 26rpx;
-  color: #4A90E2;
+  color: #0067DC;
 }
 
 .empty-state {

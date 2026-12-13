@@ -1,7 +1,8 @@
 <template>
-  <view class="register-container">
+  <view class="register-container marine register-page">
     <view class="logo-section">
-      <view class="logo">标帆</view>
+      <image class="sail" src="/static/sail.svg" mode="aspectFit"/>
+      <view class="logo">标帆 SOP</view>
       <view class="subtitle">注册新账号</view>
     </view>
     
@@ -51,20 +52,20 @@
       <view class="form-item">
         <view class="label">密码</view>
         <input 
-          class="input" 
+          class="input password-field"
           :password="!showPassword"
           v-model="password" 
           placeholder="请设置密码（至少6位）"
         />
         <view class="password-toggle" @click="showPassword = !showPassword">
-          {{ showPassword ? '🙈' : '👁️' }}
+          {{ showPassword ? '隐藏' : '显示' }}
         </view>
       </view>
       
       <view class="form-item">
         <view class="label">确认密码</view>
         <input 
-          class="input" 
+          class="input password-field"
           :password="!showPassword"
           v-model="confirmPassword" 
           placeholder="请再次输入密码"
@@ -167,7 +168,7 @@ export default {
         })
         uni.showToast({ title: '注册成功', icon: 'success' })
         setTimeout(() => {
-          uni.navigateBack()
+          this.goLogin()
         }, 1500)
       } catch (e) {
         uni.showToast({ title: e.message || '注册失败', icon: 'none' })
@@ -177,7 +178,8 @@ export default {
     },
     
     goLogin() {
-      uni.navigateBack()
+      if (getCurrentPages().length > 1) uni.navigateBack()
+      else uni.reLaunch({ url: '/pages/login/login' })
     }
   }
 }
@@ -186,7 +188,7 @@ export default {
 <style scoped>
 .register-container {
   min-height: 100vh;
-  background: linear-gradient(135deg, #4A90E2 0%, #67B3E8 100%);
+  background: linear-gradient(135deg, #0067DC 0%, #3191ff 100%);
   padding: 100rpx 50rpx;
 }
 
@@ -246,7 +248,7 @@ export default {
 .send-btn {
   width: 220rpx;
   height: 88rpx;
-  background: #4A90E2;
+  background: #0067DC;
   color: #FFFFFF;
   border-radius: 12rpx;
   font-size: 24rpx;
@@ -271,7 +273,7 @@ export default {
 .register-btn {
   width: 100%;
   height: 96rpx;
-  background: #4A90E2;
+  background: #0067DC;
   color: #FFFFFF;
   border-radius: 48rpx;
   font-size: 32rpx;
@@ -292,6 +294,6 @@ export default {
 }
 
 .link {
-  color: #4A90E2;
+  color: #0067DC;
 }
 </style>

@@ -1,7 +1,7 @@
 <template>
-  <view class="container">
+  <view class="container marine drafts-page">
     <view class="header-tip">
-      <text>📱 当前有 {{ pendingDrafts.length }} 条待同步草稿</text>
+      <text>待同步 {{ pendingDrafts.length }} 条　·　已同步 {{ allDrafts.length - pendingDrafts.length }} 条</text>
     </view>
     
     <view class="sync-all" v-if="pendingDrafts.length > 0">
@@ -53,7 +53,7 @@
         
         <view class="card-footer" v-if="!draft.synced">
           <button class="sync-one-btn" :disabled="syncing" @click="syncOne(draft.id)">
-            立即同步
+            同步此条
           </button>
           <button class="del-btn" @click="deleteDraft(draft.id)">删除</button>
         </view>
@@ -68,7 +68,7 @@
 /**
  * 移动端草稿管理页
  * - 展示所有本地草稿（已同步 / 待同步）
- * - 支持单条立即同步、全部同步
+ * - 支持单条同步此条、全部同步
  * - 支持删除草稿
  * - 重试计数显示
  */
@@ -158,7 +158,7 @@ export default {
 .sync-btn {
   width: 100%;
   height: 80rpx;
-  background: #4A90E2;
+  background: #0067DC;
   color: #FFFFFF;
   border-radius: 40rpx;
   font-size: 30rpx;
@@ -253,7 +253,7 @@ export default {
 }
 
 .sync-one-btn {
-  background: #4A90E2;
+  background: #0067DC;
   color: #FFFFFF;
 }
 
