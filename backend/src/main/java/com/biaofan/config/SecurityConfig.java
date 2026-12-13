@@ -109,7 +109,7 @@ public class SecurityConfig {
         CorsConfiguration configuration = new CorsConfiguration();
         String corsOriginsEnv = environment.getProperty("cors.origins", "");
         if (!StringUtils.hasText(corsOriginsEnv)) {
-            corsOriginsEnv = System.getenv("CORS_ORIGINS");
+            corsOriginsEnv = System.getenv("SOP_CORS_ORIGINS");
         }
         List<String> allowedOrigins = new ArrayList<>();
         if (StringUtils.hasText(corsOriginsEnv)) {
